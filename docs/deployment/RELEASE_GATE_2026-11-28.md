@@ -10,7 +10,7 @@ Real merge order into `main` (each retargeted to `main` as the one below lands):
 
 ## Migrations (all additive; applied to a populated copy of the real local database with no existing row changed)
 
-On a database at `organizations 0013` the plan is: `organizations.0014` (download approval fields), `downloads.0004`, `notifications.0011`, `organizations.0015` (pending owner invitation), `notifications.0012` and `organizations.0016` (leave request table). Download approval stays OFF for every organization (`download_approval_required` defaults to false).
+On a database at `organizations 0013` the plan is: `organizations.0014` (download approval fields), `downloads.0004`, `notifications.0011`, `organizations.0015` (pending owner invitation), `notifications.0012`, `organizations.0016` (leave request table), `accounts.0014` (account e-mail outcome audit events) and `accounts.0015` (refresh-rotation grace fields on sessions). Download approval stays OFF for every organization (`download_approval_required` defaults to false).
 
 ## Step 0: read-only audit of the VPS (no approval needed, changes nothing)
 
@@ -77,3 +77,12 @@ Today (measured read-only 2026-11-28): `www.facecloudai.com` and the apex resolv
 ## Approvals the owner must give
 
 1. Merge of the PRs in the order above. 2. Step 1 (server backup files). 3. Step 3 (deploy, production migrations). 4. Step 4 (`--apply` of the backfill). 5. Step 5 (frontend upload / merge of frontend `main`). 6. The first real e-mail to a named test mailbox. 7. Any DNS/SSL change.
+
+## E-mail: what was checked on 2026-11-29 (read-only / login-only, nothing sent)
+
+* `smtp.hostinger.com` resolves and is reachable from the Mac on **465 (implicit TLS, TLS 1.3, certificate OK)** and **587 (STARTTLS, TLS 1.3, certificate OK)**.
+* With the mailbox in the local `.env` (`EMAIL_PORT=587`, `EMAIL_USE_TLS=True`): `AUTH` answered **235** (login accepted) and `MAIL FROM` the configured sender answered **250**; `DEFAULT_FROM_EMAIL` equals `EMAIL_HOST_USER` (same mailbox on `facecloudai.com`). So the Hostinger mailbox plan is active and outbound submission is allowed today. No message was sent.
+* Domain: MX `mx1/mx2.hostinger.com`; SPF `v=spf1 include:_spf.mail.hostinger.com ~all`; DKIM selector `hostingermail-a` published (b/c are empty rotation slots); DMARC `p=none`. Adequate for delivery; a stricter DMARC can come later.
+* Why mails "did not arrive" locally: the release-candidate backend uses the **console** backend on purpose (messages are printed in `~/FaceCloud_ops/logs/backend.log`), and on the old `:8000` backend the organization creation failed with 400 (`owner_id` required) so no e-mail was ever generated. Old `main` also sent **no** e-mail when an administrator created an account.
+* The VPS was not checked (no access from here): run the read-only audit script and compare `EMAIL_*`, `DEFAULT_FROM_EMAIL` and `FRONTEND_URL=https://www.facecloudai.com`; a VPS-side login test can use the same idea (`smtplib` STARTTLS + login, then quit) without sending.
+* `sent` in the application means "accepted by the mail server", never "in the inbox". The first real message goes to one mailbox the owner names, after approval.
