@@ -21,7 +21,7 @@ Changing them is written to the organization's audit trail (`organization_update
 
 1. A member lists their images and (optionally) asks `POST /api/downloads/requests/check/` which can be requested and why not.
 2. The member submits **one** request for several images: `POST /api/downloads/requests/`. The list is saved exactly and cannot be edited afterwards.
-3. The moderators who may see that member (not the owner, who oversees) are told (in-app and e-mail). If nobody in the organization can decide, the platform administrators are told.
+3. The owner and the moderators who may see that member are told (in-app and e-mail). If nobody in the organization can decide, the platform administrators are told.
 4. A moderator opens the request, previews each image, and decides: approve all, approve selected, deny selected or deny all, with a reason for every denial.
 5. Each approved image gets a grant for that one file, valid for the organization's number of hours.
 6. When every image is decided, the member gets one summary notification. They download the approved images one by one or as a ZIP.
@@ -41,8 +41,8 @@ The status is always computed from the items' decisions, so it cannot disagree w
 
 ### Who can decide
 
-**The organization's moderators, and only they.** The owner oversees: they read every request and its history (`GET download-requests/` and `.../{id}/`) but cannot decide or revoke (`403 moderator_required`), and are not sent the review task. A member, the platform administrator (not a member: `404`) and anybody else cannot either. This is enforced twice, by the route (`OrganizationModeratorOnlyMixin`) and by the service (`decide` and `revoke_grant` check the actor's active moderator membership), so no frontend route restriction is relied on.
-Never the person who made the request, and, when moderators see only their own members (`moderator_data_scope`), only a moderator who may see that member. **A moderator's own request needs another moderator**: with one moderator they cannot approve their own images.
+**The organization's owner and its moderator** (since 2026-11-29 the owner has every moderator power: they decide, revoke and are sent the review task). A member, the platform administrator (not a member: `404`) and anybody else cannot either. This is enforced twice, by the route (`OrganizationModeratorOnlyMixin`) and by the service (`decide` and `revoke_grant` check the actor's active owner or moderator membership), so no frontend route restriction is relied on.
+Never the person who made the request, and, when moderators see only their own members (`moderator_data_scope`), only a moderator who may see that member. **Nobody decides their own request**: the moderator's own request is decided by the owner, the owner's by the moderator.
 When no moderator can decide a request (an organization with an owner and members but no other moderator), submitting it answers `409 no_eligible_reviewer` ("ask your organization owner or the FaceCloud administrator to add a moderator") and `POST requests/check/` returns `reviewer_available: false`. Turning approval on needs at least one active moderator (a moderator's own and a member's requests are then decided by the moderators).
 
 ### What can be requested
@@ -188,7 +188,7 @@ The PostgreSQL concurrency tests prove this with separate connections (and were 
 
 ## Notifications and e-mail
 
-New event types `download_request_submitted` (requester, in-app), `download_request_received` (the moderators who may see the requester, not the owner; always an in-app task, even if their e-mail or review-update preferences are off; the e-mail follows the preferences) and `download_request_decided` (requester; in-app and e-mail; one per finalized request, titles "Download Request Approved", "...Partially
+New event types `download_request_submitted` (requester, in-app), `download_request_received` (the owner and the moderators who may see the requester; always an in-app task, even if their e-mail or review-update preferences are off; the e-mail follows the preferences) and `download_request_decided` (requester; in-app and e-mail; one per finalized request, titles "Download Request Approved", "...Partially
 Approved", "...Denied"). They are created after the decision is committed and idempotent per request; each person is handled on their own, so a failure for one moderator never stops the others, and a failure to create one or to queue
 its e-mail is logged and recorded on the notification (`email_status`) and never undoes the decision or removes the request from the moderator queue (the queue is read from the database, not from notifications). E-mails carry a link to the authenticated page and never a photograph. Frontend routes used in links (to be built or
 adjusted): `/dashboard/download-requests/{id}` and `/moderator/download-requests/{id}?organization={id}`.

@@ -4,7 +4,8 @@ Each capability is checked against the endpoint it describes, for an owner, a
 moderator and a plain member: advertised exactly when the request is not
 refused with 403.
 """
-from django.test import TestCase
+from django.conf import settings as django_settings
+from django.test import TestCase, override_settings
 
 from .capabilities import CAPABILITY_NAMES
 from .models import Organization, OrganizationMembership
@@ -13,6 +14,8 @@ from .tests import OrgFixtureMixin
 Role = OrganizationMembership.Role
 
 
+# About who may do what, not about seats (the fixture has two moderators; the plan's one-moderator cap is tested in test_owner_moderator_powers).
+@override_settings(ORGANIZATION_PLAN_LIMITS={plan: {**limits, "moderators": None} for plan, limits in django_settings.ORGANIZATION_PLAN_LIMITS.items()})
 class CapabilitiesMatchEnforcementTests(OrgFixtureMixin, TestCase):
     def setUp(self):
         self.owner = self.make_user("owner")

@@ -27,6 +27,13 @@ from organizations.services import (
 )
 from uploads.models import ImagePreprocessingResult, ImageUpload, UploadBatch
 from validation.models import FaceValidationResult
+from django.conf import settings as django_settings
+from django.test import override_settings
+
+# These tests are about invitations and roles, not about the plan's moderator cap (one per organization, see test_owner_moderator_powers): the cap is lifted
+# here the way ORG_PLAN_<PLAN>_MODERATORS=unlimited would lift it.
+MODERATORS_UNCAPPED = override_settings(ORGANIZATION_PLAN_LIMITS={plan: {**limits, "moderators": None} for plan, limits in django_settings.ORGANIZATION_PLAN_LIMITS.items()})
+
 
 User = get_user_model()
 Role = OrganizationMembership.Role
@@ -107,6 +114,8 @@ class SignupIsolationTests(Fixture, TestCase):
         self.assertEqual(organization.invitations.get(role="owner").status, "pending")     # still waiting: the address matching is not an acceptance
         again = self.authenticated_client(user).get(reverse("organizations:organization-detail", kwargs={"organization_id": organization.pk}))
         self.assertEqual(again.status_code, status.HTTP_404_NOT_FOUND)
+
+    @MODERATORS_UNCAPPED
 
     def test_signing_up_with_the_address_of_a_pending_member_or_moderator_invitation_does_not_join_either(self):
         for index, role in enumerate(("member", "moderator")):
@@ -192,6 +201,8 @@ class InvitationAcceptanceTests(Fixture, TestCase):
         self.assertEqual(raise_it.status_code, status.HTTP_403_FORBIDDEN)
         membership.refresh_from_db()
         self.assertEqual(membership.role, "member")
+
+    @MODERATORS_UNCAPPED
 
     def test_the_chain_of_invitations_owner_moderator_member(self):
         # the owner may invite a moderator and a member; a moderator only a member; a member nobody; nobody can invite an owner
@@ -282,6 +293,8 @@ class DefaultWorkspaceTests(Fixture, TestCase):
         self.assertEqual(before.batch.organization_id, self.organization.pk)              # nothing already filed was moved
         call_command("ensure_personal_workspaces", "--apply", stdout=io.StringIO())
         self.assertEqual(OrganizationMembership.objects.filter(user=legacy, organization__is_personal=True).count(), 1)
+
+    @MODERATORS_UNCAPPED
 
     def test_an_administrator_created_account_gets_its_own_workspace_with_the_account(self):
         created = self.admin_client.post(reverse("admin-user-list"), {"username": "madeby", "email": "madeby@example.com", "role": "moderator", "organization_id": self.organization.pk, "reason": "Pilot organization needs a moderator before its owner can invite one"}, format="json")

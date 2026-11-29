@@ -11,6 +11,13 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import Organization, OrganizationAuditEvent, OrganizationInvitation, OrganizationMembership
 from .services import create_organization, create_personal_organization, hash_token, invite_member
+from django.conf import settings as django_settings
+from django.test import override_settings
+
+# These tests are about invitations and roles, not about the plan's moderator cap (one per organization, see test_owner_moderator_powers): the cap is lifted
+# here the way ORG_PLAN_<PLAN>_MODERATORS=unlimited would lift it.
+MODERATORS_UNCAPPED = override_settings(ORGANIZATION_PLAN_LIMITS={plan: {**limits, "moderators": None} for plan, limits in django_settings.ORGANIZATION_PLAN_LIMITS.items()})
+
 
 User = get_user_model()
 
@@ -229,6 +236,8 @@ class MembershipProtectionTests(OrgFixtureMixin, TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.member_membership.refresh_from_db()
         self.assertEqual(self.member_membership.status, OrganizationMembership.Status.SUSPENDED)
+
+    @MODERATORS_UNCAPPED
 
     def test_an_owner_can_promote_a_member_to_moderator(self):
         response = self.owner_client.patch(

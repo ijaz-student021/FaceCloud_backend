@@ -71,9 +71,9 @@ class Fixtures:
 class SettingsTests(TestCase):
     def test_the_defaults_are_the_ones_the_product_is_sold_by(self):
         limits = project_settings.ORGANIZATION_PLAN_LIMITS
-        self.assertEqual(limits["free"], {"users": 5, "moderators": 1, "members": 10})
-        self.assertEqual(limits["team"], {"users": 25, "moderators": 5, "members": 100})
-        self.assertEqual(limits["enterprise"], {"users": 100, "moderators": None, "members": None})
+        self.assertEqual(limits["free"], {"users": 5, "moderators": 1, "members": None})            # one moderator everywhere; the total is the only member limit
+        self.assertEqual(limits["team"], {"users": 25, "moderators": 1, "members": None})
+        self.assertEqual(limits["enterprise"], {"users": 100, "moderators": 1, "members": None})
 
     def test_a_limit_can_be_changed_from_the_environment(self):
         with mock.patch.dict(os.environ, {"ORG_PLAN_FREE_MODERATORS": "3", "ORG_PLAN_TEAM_MEMBERS": "unlimited", "ORG_PLAN_FREE_MEMBERS": ""}):

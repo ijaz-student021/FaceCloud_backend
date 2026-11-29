@@ -209,21 +209,22 @@ def eligibility_report(user, organization, entries):
 # --------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 
-MODERATOR_REQUIRED = {"detail": "Only the organization's moderators decide download requests.", "code": "moderator_required"}
+MODERATOR_REQUIRED = {"detail": "Only the organization's owner or moderator decides download requests.", "code": "moderator_required"}
+REVIEWER_ROLES = (OrganizationMembership.Role.OWNER, OrganizationMembership.Role.MODERATOR)
 
 
 def assert_moderator(membership):
-    """The approval role is the organization's **moderator**: not the owner (who oversees: reads every request and its history), not a member, not the administrator."""
-    if membership is None or membership.status != OrganizationMembership.Status.ACTIVE or membership.role != OrganizationMembership.Role.MODERATOR:
+    """The approval role is the organization's **owner or moderator** (the owner has every moderator power): not a member, not the administrator."""
+    if membership is None or membership.status != OrganizationMembership.Status.ACTIVE or membership.role not in REVIEWER_ROLES:
         raise PermissionDenied(detail=MODERATOR_REQUIRED)
 
 
 def eligible_reviewers(organization, requester_id):
-    """The active **moderators** who may decide ``requester_id``'s requests: not the requester (nobody approves their own request, a moderator's included), not the owner, and, when
-    moderators see only their own members, only those who may see this member. Suspended or deactivated accounts do not count."""
+    """The active **owner and moderators** who may decide ``requester_id``'s requests: not the requester (nobody approves their own request, the owner's and a moderator's
+    included) and, when moderators see only their own members, only those who may see this member. Suspended or deactivated accounts do not count."""
     return [
         membership for membership in moderators_who_see(organization, requester_id)
-        if membership.role == OrganizationMembership.Role.MODERATOR and membership.user_id != requester_id
+        if membership.role in REVIEWER_ROLES and membership.user_id != requester_id
         and membership.user.is_active and not getattr(membership.user, "is_suspended", False)
     ]
 

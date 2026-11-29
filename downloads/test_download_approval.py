@@ -313,7 +313,7 @@ class EligibilityAndSubmissionTests(ApprovalFixture, TestCase):
         self.assertIn("2 images", received.message)
         self.assertIn(self.organization.name, received.message)
         self.assertIn(received.email_status, ("queued", "sent"))                      # the e-mail carries a link to the authenticated page, never a photograph
-        self.assertFalse(UserNotification.objects.filter(recipient=self.owner, event_type="download_request_received").exists())      # the approval role is the moderator's, not the owner's
+        self.assertTrue(UserNotification.objects.filter(recipient=self.owner, event_type="download_request_received").exists())       # the owner decides too, so is told too
         self.assertFalse(UserNotification.objects.filter(recipient=self.other_member).exists())
 
 
@@ -433,9 +433,7 @@ class ModeratorDecisionTests(ApprovalFixture, TestCase):
         response = self.decide(request, "approve_all", client=self.moderator_client)
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(response.data["code"], "cannot_decide_own_request")
-        owner = self.decide(request, "approve_all", client=self.owner_client)
-        self.assertEqual((owner.status_code, owner.data["code"]), (status.HTTP_403_FORBIDDEN, "moderator_required"))          # the owner oversees; he does not approve
-        self.assertEqual(self.decide(request, "approve_all", client=other).status_code, status.HTTP_200_OK)                  # another moderator does
+        self.assertEqual(self.decide(request, "approve_all", client=other).status_code, status.HTTP_200_OK)                  # another moderator (or the owner) does
 
     def test_a_plain_member_cannot_decide(self):
         request, _ = self.make_request()
@@ -614,7 +612,7 @@ class TenantAndScopeTests(ApprovalFixture, TestCase):
         self.assertEqual([row["id"] for row in mine.data], [request.pk])
         seen = self.owner_client.get(reverse("org-download-request-list", kwargs={"organization_id": self.organization.pk}))
         self.assertEqual([row["id"] for row in seen.data], [request.pk])                                                        # the owner always sees everything ...
-        self.assertEqual(self.decide(request, "approve_all", client=self.owner_client).status_code, status.HTTP_403_FORBIDDEN)  # ... but only a moderator decides
+        self.assertEqual(self.decide(request, "approve_all", client=self.owner_client).status_code, status.HTTP_200_OK)       # ... and decides like a moderator
 
     def test_the_moderator_list_filters_by_status_and_shows_counts(self):
         request, _ = self.make_request()
@@ -696,7 +694,8 @@ class ReviewerAvailabilityTests(ApprovalFixture, TestCase):
             reverse("organizations:organization-admin-detail", kwargs={"organization_id": organization.pk}), {"download_approval_required": True}, format="json",
         )
 
-    def test_the_administrator_cannot_enable_approval_without_an_active_moderator(self):
+    def test_the_administrator_cannot_enable_approval_without_an_active_owner_or_moderator(self):
+        type(self.solo_owner).objects.filter(pk=self.solo_owner.pk).update(is_active=False)
         response = self.enable(self.solo)
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("moderator", str(response.data))
@@ -706,6 +705,7 @@ class ReviewerAvailabilityTests(ApprovalFixture, TestCase):
         self.assertTrue(Organization.objects.get(pk=self.solo.pk).download_approval_required)
 
     def test_a_suspended_or_deactivated_moderator_does_not_count(self):
+        type(self.solo_owner).objects.filter(pk=self.solo_owner.pk).update(is_suspended=True)                  # the owner would count: take them out
         moderator = self.add_member("ap-solo-moderator", Role.MODERATOR, organization=self.solo)
         type(moderator).objects.filter(pk=moderator.pk).update(is_suspended=True)
         self.assertEqual(self.enable(self.solo).status_code, status.HTTP_400_BAD_REQUEST)
@@ -723,15 +723,16 @@ class ReviewerAvailabilityTests(ApprovalFixture, TestCase):
         check = owner_client.post(reverse("downloads:request-check"), {"organization_id": self.solo.pk, "items": [{"image_id": photo.pk}]}, format="json")
         self.assertFalse(check.data["reviewer_available"])
 
-    def test_a_member_can_request_only_when_the_organization_has_a_moderator_the_owner_does_not_count(self):
+    def test_a_member_can_request_when_the_owner_or_a_moderator_can_review(self):
         self.require_approval(self.solo)
         photo = self.make_photo(self.solo_member, organization=self.solo)
         client = self.authenticated_client(self.solo_member)
         check_body = {"organization_id": self.solo.pk, "items": [{"image_id": photo.pk}]}
-        self.assertFalse(client.post(reverse("downloads:request-check"), check_body, format="json").data["reviewer_available"])      # an owner and a member: nobody may approve
+        type(self.solo_owner).objects.filter(pk=self.solo_owner.pk).update(is_active=False)                                       # nobody active who may approve
+        self.assertFalse(client.post(reverse("downloads:request-check"), check_body, format="json").data["reviewer_available"])
         refused = self.submit([photo], client=client, organization=self.solo)
         self.assertEqual((refused.status_code, refused.data["code"]), (status.HTTP_409_CONFLICT, "no_eligible_reviewer"))
-        self.add_member("ap-solo-moderator-2", Role.MODERATOR, organization=self.solo)
+        type(self.solo_owner).objects.filter(pk=self.solo_owner.pk).update(is_active=True)                                        # the owner reviews
         self.assertTrue(client.post(reverse("downloads:request-check"), check_body, format="json").data["reviewer_available"])
         self.assertEqual(self.submit([photo], client=client, organization=self.solo).status_code, status.HTTP_201_CREATED)
 
@@ -1319,25 +1320,23 @@ class ModeratorIsTheApprovalRoleTests(ApprovalFixture, TestCase):
         super().setUp()
         self.require_approval()
 
-    def test_the_owner_cannot_decide_in_any_way_and_nothing_changes(self):
+    def test_the_owner_decides_like_a_moderator(self):
         request, images = self.make_request()
         ids = [self.item_for(request, image).pk for image in images]
-        for action, extra in (("approve_all", {}), ("approve_selected", {"item_ids": ids[:1], "reason": self.reasons()}), ("deny_selected", {"item_ids": ids[:1], "reason": self.reasons()}), ("deny_all", {"reason": self.reasons()})):
-            response = self.decide(request, action, client=self.owner_client, **extra)
-            self.assertEqual((response.status_code, response.data["code"]), (status.HTTP_403_FORBIDDEN, "moderator_required"), action)
+        response = self.decide(request, "approve_selected", client=self.owner_client, item_ids=ids[:1], reason=self.reasons())        # the owner has every moderator power
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
         request.refresh_from_db()
-        self.assertEqual((request.status, request.version, DownloadGrant.objects.count()), (DownloadRequest.Status.PENDING, 0, 0))
+        self.assertEqual((request.status, request.decided_by_id, DownloadGrant.objects.count()), (DownloadRequest.Status.PARTIALLY_APPROVED, self.owner.pk, 1))
 
-    def test_the_owner_cannot_revoke_a_grant_either(self):
+    def test_the_owner_may_revoke_a_grant_and_a_member_may_not(self):
         request, images = self.make_request(self.photos(1))
         self.decide(request, "approve_all")
         grant = DownloadGrant.objects.get()
         url = reverse("org-download-grant-revoke", kwargs={"organization_id": self.organization.pk, "grant_id": grant.pk})
-        denied = self.owner_client.post(url, {"reason": "no"}, format="json")
-        self.assertEqual((denied.status_code, denied.data["code"]), (status.HTTP_403_FORBIDDEN, "moderator_required"))
+        self.assertEqual(self.member_client.post(url, {"reason": "no"}, format="json").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.owner_client.post(url, {"reason": "client asked"}, format="json").status_code, status.HTTP_200_OK)
         grant.refresh_from_db()
-        self.assertIsNone(grant.revoked_at)
-        self.assertEqual(self.moderator_client.post(url, {"reason": "client asked"}, format="json").status_code, status.HTTP_200_OK)
+        self.assertIsNotNone(grant.revoked_at)
 
     def test_the_owner_still_reads_every_request_and_its_history(self):
         request, _ = self.make_request()
@@ -1348,13 +1347,13 @@ class ModeratorIsTheApprovalRoleTests(ApprovalFixture, TestCase):
         done = self.owner_client.get(reverse("org-download-request-detail", kwargs={"organization_id": self.organization.pk, "request_id": request.pk}))
         self.assertEqual(done.data["status"], "approved")                                       # the history is the owner's to read
 
-    def test_the_service_itself_refuses_anybody_but_a_moderator(self):
+    def test_the_service_itself_refuses_anybody_but_the_owner_or_a_moderator(self):
         from downloads.approval import decide
         from organizations.scope import data_scope
         from rest_framework.exceptions import PermissionDenied
 
         request, _ = self.make_request()
-        for person in (self.owner, self.member, self.admin_user()):
+        for person in (self.member, self.admin_user()):
             with self.assertRaises(PermissionDenied):
                 decide(download_request_id=request.pk, actor=person, organization=self.organization, scope=data_scope(self.organization, person), action="approve_all")
         request.refresh_from_db()
@@ -1363,14 +1362,13 @@ class ModeratorIsTheApprovalRoleTests(ApprovalFixture, TestCase):
     def admin_user(self):
         return self.make_user("ap-platform-admin", role="admin")
 
-    def test_the_owner_is_not_a_reviewer_so_an_organization_with_only_an_owner_has_none(self):
+    def test_the_owner_is_a_reviewer_except_of_their_own_requests(self):
         from downloads.approval import eligible_reviewers
 
-        self.assertEqual([m.user_id for m in eligible_reviewers(self.organization, self.member.pk)], [self.moderator.pk])
+        self.assertEqual(sorted(m.user_id for m in eligible_reviewers(self.organization, self.member.pk)), sorted([self.moderator.pk, self.owner.pk]))
         OrganizationMembership.objects.filter(user=self.moderator, organization=self.organization).update(role="member")
-        self.assertEqual(eligible_reviewers(self.organization, self.member.pk), [])
-        refused = self.submit(self.photos(1))
-        self.assertEqual((refused.status_code, refused.data["code"]), (status.HTTP_409_CONFLICT, "no_eligible_reviewer"))
+        self.assertEqual([m.user_id for m in eligible_reviewers(self.organization, self.member.pk)], [self.owner.pk])      # an organization with only an owner has a reviewer
+        self.assertEqual([m.user_id for m in eligible_reviewers(self.organization, self.owner.pk)], [])                   # ... but not for the owner's own requests
 
     def test_the_platform_administrator_cannot_decide_either(self):
         request, _ = self.make_request()

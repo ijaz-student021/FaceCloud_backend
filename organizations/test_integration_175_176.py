@@ -69,13 +69,13 @@ class EndToEndTests(ModerationFixtureMixin, TestCase):
         direct = member_client.get(reverse("enhancement:result-download", kwargs={"pk": photo.result.pk}))
         self.assertEqual((direct.status_code, direct.data["reason"]), (status.HTTP_403_FORBIDDEN, "no_grant"))
 
-        # 6. the member asks; the moderator (not the owner) is told and decides; the owner can only watch
+        # 6. the member asks; the moderator and the owner are told and either may decide (here the moderator does); a member may not
         with self.captureOnCommitCallbacks(execute=True):
             asked = member_client.post(reverse("downloads:request-list-create"), {"organization_id": organization.pk, "items": [{"image_id": photo.pk}], "client_token": "e2e-1"}, format="json")
         self.assertEqual(asked.status_code, status.HTTP_201_CREATED, asked.content)
         request_id = asked.data["request"]["id"]
         decision = reverse("org-download-request-decision", kwargs={"organization_id": organization.pk, "request_id": request_id})
-        self.assertEqual(owner_client.post(decision, {"action": "approve_all"}, format="json").data["code"], "moderator_required")
+        self.assertEqual(member_client.post(decision, {"action": "approve_all"}, format="json").status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(owner_client.get(reverse("org-download-request-detail", kwargs={"organization_id": organization.pk, "request_id": request_id})).status_code, status.HTTP_200_OK)
         with self.captureOnCommitCallbacks(execute=True):
             approved = moderator_client.post(decision, {"action": "approve_all"}, format="json")
@@ -90,12 +90,13 @@ class EndToEndTests(ModerationFixtureMixin, TestCase):
         listed = staff_rows.data["results"] if isinstance(staff_rows.data, dict) else staff_rows.data
         self.assertEqual({row["id"] for row in listed}, {photo.pk})                              # the moderator sees the organization's photograph, never the private one
 
-        # 8. the administrator's exceptional way to add a second moderator needs a reason and is audited
+        # 8. the administrator's way to add a moderator needs a reason; an organization has ONE moderator, so a second one is refused even then
         url = reverse("admin-user-list")
         body = {"username": "e2e-extra", "email": "extra@example.com", "role": "moderator", "organization_id": organization.pk}
         self.assertEqual(admin_client.post(url, body, format="json").status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(admin_client.post(url, {**body, "reason": REASON}, format="json").status_code, status.HTTP_201_CREATED)
-        self.assertEqual(organization.audit_events.filter(action="admin_moderator_override").count(), 1)
+        second = admin_client.post(url, {**body, "reason": REASON}, format="json")
+        self.assertEqual((second.status_code, second.data["code"], second.data["kind"]), (status.HTTP_403_FORBIDDEN, "plan_limit_reached", "moderators"))
+        self.assertFalse(User.objects.filter(username="e2e-extra").exists())
         self.assertEqual(DownloadRequest.objects.count(), 1)
         self.assertEqual(DownloadGrant.objects.count(), 1)
 
