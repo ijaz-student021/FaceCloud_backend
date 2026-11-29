@@ -74,6 +74,8 @@ class AuthEvent(models.Model):
         ("reactivated", "Reactivated"),
         ("account_deleted", "Account deleted"),
         ("admin_created_account", "Account created by an administrator"),
+        ("account_email_sent", "Account e-mail accepted by the mail server"),
+        ("account_email_failed", "Account e-mail could not be sent"),
         # Two-factor authentication was removed; these three stay so audit rows written earlier remain readable.
         ("two_factor_enabled", "Two-factor authentication enabled"),
         ("two_factor_disabled", "Two-factor authentication disabled"),
@@ -191,6 +193,10 @@ class UserSession(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="sessions")
     token_version = models.PositiveIntegerField()
     refresh_jti = models.CharField(max_length=255, blank=True)
+    # The refresh token the last rotation replaced, and when: a browser that reloaded while the rotation's answer was on its way never stored the new token
+    # and presents this one again; within REFRESH_ROTATION_GRACE_SECONDS it gets a fresh pair instead of being signed out (accounts/sessions.py).
+    previous_refresh_jti = models.CharField(max_length=255, blank=True, default="")
+    rotated_at = models.DateTimeField(null=True, blank=True)
     user_agent = models.CharField(max_length=256, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
