@@ -235,6 +235,10 @@ class UploadBatchRetryView(APIView):
 BATCH_FILTER = OpenApiParameter(
     "batch", int, required=False, description="Only photos from this upload batch (a batch id of yours).",
 )
+ORGANIZATION_FILTER = OpenApiParameter(
+    "organization", str, required=False,
+    description="Only your photos filed under this organization (its id), or `personal` for those in your personal workspace (and older uploads filed nowhere).",
+)
 
 
 @extend_schema_view(get=extend_schema(parameters=[BATCH_FILTER]))
@@ -309,7 +313,7 @@ def my_images_queryset(user):
     )
 
 
-@extend_schema_view(get=extend_schema(parameters=[BATCH_FILTER]))
+@extend_schema_view(get=extend_schema(parameters=[BATCH_FILTER, ORGANIZATION_FILTER]))
 class MyImageListView(generics.ListAPIView):
     serializer_class = MyImageSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -328,6 +332,14 @@ class MyImageListView(generics.ListAPIView):
 
     def get_queryset(self):
         queryset = my_images_queryset(self.request.user)
+
+        organization = self.request.query_params.get("organization", "").strip()
+        if organization == "personal":            # the personal workspace, and uploads from before workspaces existed (filed under no organization)
+            queryset = queryset.filter(Q(batch__organization__isnull=True) | Q(batch__organization__is_personal=True))
+        elif organization.isdigit():               # only the caller's own photos are in this queryset: the filter cannot reveal anybody else's
+            queryset = queryset.filter(batch__organization_id=int(organization))
+        elif organization:
+            raise ValidationError({"organization": "Use an organization id or 'personal'."})
 
         search = self.request.query_params.get("search", "").strip()
         if search:
