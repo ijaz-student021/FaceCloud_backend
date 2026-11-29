@@ -13,6 +13,12 @@ from accounts.models import User
 
 from .models import Organization, OrganizationAuditEvent, OrganizationInvitation, OrganizationMembership
 from .services import create_organization, create_personal_organization
+from django.conf import settings as django_settings
+
+# These tests are about invitations and roles, not about the plan's moderator cap (one per organization, see test_owner_moderator_powers): the cap is lifted
+# here the way ORG_PLAN_<PLAN>_MODERATORS=unlimited would lift it.
+MODERATORS_UNCAPPED = override_settings(ORGANIZATION_PLAN_LIMITS={plan: {**limits, "moderators": None} for plan, limits in django_settings.ORGANIZATION_PLAN_LIMITS.items()})
+
 
 PASSWORD = "ForestRiver!4821"
 Role = OrganizationMembership.Role
@@ -254,6 +260,8 @@ class OwnerPowersOverMembersTests(Fixtures, TestCase):
         body = self.client_for(self.owner).get(self.url).json()
         self.assertEqual((body["member_count"], body["moderator_count"]), (2, 1))
 
+    @MODERATORS_UNCAPPED
+
     def test_the_owner_promotes_a_member_to_moderator_then_to_owner_and_demotes_again(self):
         self.assertEqual(self.change(self.member_membership, {"role": "moderator"}).status_code, 200)
         self.assertEqual(self.client_for(self.owner).get(self.url).json()["moderator_count"], 3)
@@ -262,6 +270,8 @@ class OwnerPowersOverMembersTests(Fixtures, TestCase):
         self.assertEqual(self.client_for(self.member).patch(self.url, {"name": "Now ours"}, format="json").status_code, 200)    # a second owner can edit it
         self.assertEqual(self.change(self.member_membership, {"role": "member"}).status_code, 200)
         self.assertEqual(self.client_for(self.member).patch(self.url, {"name": "Again"}, format="json").status_code, 403)
+
+    @MODERATORS_UNCAPPED
 
     def test_the_owner_invites_a_moderator_and_a_member_but_a_moderator_may_only_invite_members(self):
         invitations = reverse("organizations:organization-invitation-list-create", args=[self.organization.pk])

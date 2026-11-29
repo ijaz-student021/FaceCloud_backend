@@ -264,8 +264,11 @@ def update_organization(
         raise ValidationError({"status": "A personal workspace cannot be suspended. Suspend the account instead."})
     if plan is not None and plan != locked.plan:
         new_limits = settings.ORGANIZATION_PLAN_LIMITS.get(plan, {})
+        old_limits = settings.ORGANIZATION_PLAN_LIMITS.get(locked.plan, {})
         for kind in ("users", "moderators", "members"):
             limit = new_limits.get(kind)
+            if kind != "users" and limit == old_limits.get(kind):
+                continue           # the same role cap on both plans (one moderator everywhere): the plan change changes nothing there, and an older team with more is kept
             in_use = seats_in_use(locked, kind)
             if limit is not None and in_use > limit:
                 raise PlanDowngradeOverCapacity(kind, limit, in_use)
@@ -285,10 +288,11 @@ def update_organization(
         if locked.is_personal:
             raise ValidationError({"download_approval_required": "A personal workspace has no moderator to approve downloads."})
         if not OrganizationMembership.objects.filter(
-            organization=locked, role=OrganizationMembership.Role.MODERATOR, status=OrganizationMembership.Status.ACTIVE, user__is_active=True, user__is_suspended=False,
+            organization=locked, role__in=(OrganizationMembership.Role.OWNER, OrganizationMembership.Role.MODERATOR), status=OrganizationMembership.Status.ACTIVE,
+            user__is_active=True, user__is_suspended=False,
         ).exists():
-            # Approval needs somebody to give it, and nobody approves their own request: the owner's own requests need a moderator.
-            raise ValidationError({"download_approval_required": "Add at least one active moderator to this organization before turning on download approval."})
+            # Approval needs somebody to give it: the owner or the moderator (nobody approves their own request, so the owner's own requests need the moderator).
+            raise ValidationError({"download_approval_required": "This organization needs an active owner or moderator before download approval can be turned on."})
     if download_approval_required is not None and download_approval_required != locked.download_approval_required:
         details["download_approval_required"] = (locked.download_approval_required, download_approval_required)
     if clear_download_grant_hours and locked.download_grant_hours is not None:

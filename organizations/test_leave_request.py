@@ -69,8 +69,8 @@ class RequestingTests(LeaveFixture, TestCase):
     def test_the_moderator_and_the_member_are_notified(self):
         self.ask(reason="x")
         got = UserNotification.objects.filter(event_type="leave_request_submitted")
-        self.assertEqual([n.recipient_id for n in got], [self.moderator.pk])                           # the moderator, not the owner and not the member
-        self.assertEqual(got[0].action_path, "/moderator/leave-requests")
+        self.assertEqual(sorted(n.recipient_id for n in got), sorted([self.moderator.pk, self.owner.pk]))   # the moderator and the owner (who decides too), not the member
+        self.assertEqual({n.action_path for n in got}, {"/moderator/leave-requests"})
         received = UserNotification.objects.get(event_type="leave_request_received")
         self.assertEqual((received.recipient_id, received.action_path), (self.member.pk, "/dashboard/organization"))
 
@@ -101,8 +101,12 @@ class RequestingTests(LeaveFixture, TestCase):
         OrganizationMembership.objects.filter(user=self.other_member).update(status=State.SUSPENDED)
         self.assertEqual(self.ask(self.authenticated_client(self.other_member)).status_code, 404)
 
-    def test_without_a_moderator_who_can_decide_the_request_is_refused_not_left_hanging(self):
+    def test_without_a_moderator_or_owner_who_can_decide_the_request_is_refused_not_left_hanging(self):
         OrganizationMembership.objects.filter(user=self.moderator).update(status=State.SUSPENDED)
+        self.assertEqual(self.ask().status_code, 201)                                                 # the owner decides too
+        OrganizationLeaveRequest.objects.all().delete()
+        self.owner.is_active = False                                                                  # now nobody is left who may decide
+        self.owner.save(update_fields=["is_active"])
         refused = self.ask()
         self.assertEqual((refused.status_code, refused.data["code"]), (409, "no_eligible_reviewer"))
         self.assertFalse(OrganizationLeaveRequest.objects.exists())
@@ -174,9 +178,9 @@ class DecidingTests(LeaveFixture, TestCase):
         again = self.decide_leave(leave_request, "deny", reason="changed my mind")
         self.assertEqual((again.status_code, again.data["code"]), (409, "leave_request_not_pending"))
 
-    def test_only_a_moderator_of_that_organization_decides(self):
+    def test_only_a_moderator_or_the_owner_of_that_organization_decides(self):
         leave_request = self.make_leave()
-        for client in (self.owner_client, self.member_client, self.authenticated_client(self.other_member)):
+        for client in (self.member_client, self.authenticated_client(self.other_member)):
             refused = self.decide_leave(leave_request, "approve", client=client)
             self.assertEqual((refused.status_code, refused.data["code"]), (403, "moderator_required"))
         elsewhere_owner = self.make_user("ap-elsewhere")

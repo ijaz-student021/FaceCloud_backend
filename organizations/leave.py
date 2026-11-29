@@ -46,8 +46,10 @@ def reviewers_of(organization, user_id):
 
 
 def _assert_moderator(membership):
-    if membership is None or membership.status != OrganizationMembership.Status.ACTIVE or membership.role != OrganizationMembership.Role.MODERATOR:
-        raise PermissionDenied(detail={"detail": "Only the organization's moderators decide leave requests.", "code": "moderator_required"})
+    if membership is None or membership.status != OrganizationMembership.Status.ACTIVE or membership.role not in (
+        OrganizationMembership.Role.OWNER, OrganizationMembership.Role.MODERATOR,
+    ):
+        raise PermissionDenied(detail={"detail": "Only the organization's owner or moderator decides leave requests.", "code": "moderator_required"})
 
 
 def current_request(user, organization):

@@ -4,9 +4,16 @@ An organization's plan caps how many **people** it may have. The cap is the plan
 
 | Plan | Total users (default) | Moderators (own cap) | Members (own cap) |
 |---|---|---|---|
-| Free | 5 | 1 | 10 |
-| Team | 25 | 5 | 100 |
-| Enterprise | 100 | unlimited | unlimited |
+| Free | 5 | 1 | none (only the total) |
+| Team | 25 | 1 | none (only the total) |
+| Enterprise | 100 | 1 | none (only the total) |
+
+**Rules since 2026-11-29:**
+- An organization has **one moderator** on every plan. A waiting moderator invitation holds that seat.
+- Another moderator is refused with 403 `plan_limit_reached`, `kind: "moderators"`, `limit: 1`. This applies to the owner's invitation, a member promoted to moderator, and the administrator's create, invite and change, reason or not.
+- Demoting a moderator to member is always allowed.
+- An organization that already had more than one moderator keeps them all, because nobody is removed automatically. Its owner chooses whom to keep, and its plan can still be changed.
+- The **owner has every moderator power**, including deciding download and leave requests and revoking grants, and the owner is notified of new requests. Nobody decides their own request.
 
 Defaults live in `config/settings.py` (`ORGANIZATION_PLAN_LIMITS`) and can be overridden per plan with
 `ORG_PLAN_<PLAN>_USERS`, `ORG_PLAN_<PLAN>_MODERATORS` and `ORG_PLAN_<PLAN>_MEMBERS` (a whole number or `unlimited`). A limit that is `null`
