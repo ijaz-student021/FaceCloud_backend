@@ -14,7 +14,6 @@ from accounts.models import User
 from .models import Organization, OrganizationAuditEvent, OrganizationInvitation, OrganizationMembership
 from .services import create_organization, create_personal_organization
 from django.conf import settings as django_settings
-from django.test import override_settings
 
 # These tests are about invitations and roles, not about the plan's moderator cap (one per organization, see test_owner_moderator_powers): the cap is lifted
 # here the way ORG_PLAN_<PLAN>_MODERATORS=unlimited would lift it.
