@@ -58,14 +58,15 @@ def _stored_size(file_field):
 
 def _unique_archive_path(folder, filename, used_paths):
     filename = safe_component(filename)
-    path = f"{folder}/{filename}"
+    prefix = f"{folder}/" if folder else ""          # an empty folder puts the file at the top of the ZIP
+    path = f"{prefix}{filename}"
     if path not in used_paths:
         used_paths.add(path)
         return path
     original = Path(filename)
     counter = 2
     while True:
-        candidate = f"{folder}/{original.stem}-{counter}{original.suffix}"
+        candidate = f"{prefix}{original.stem}-{counter}{original.suffix}"
         if candidate not in used_paths:
             used_paths.add(candidate)
             return candidate
@@ -149,15 +150,16 @@ def build_package_archive(package):
             if not quality or quality.status != "completed" or effective_decision(image, quality.decision) != "accepted":
                 continue
             if enhancement is None:
-                # The enhanced version of every accepted photograph that has one, and the original for the rest (an automatic enhancement that was skipped or
-                # failed, or a photograph nobody enhanced): the manifest says which each file is.
-                add_candidate(
-                    image, "original", "original", image.original_file, image.original_name,
-                    version="original", reason="No completed enhancement: the original is included instead",
-                )
+                # The accepted-results ZIP holds the enhanced photographs only (no originals, report or manifest file): a photograph without a
+                # finished enhancement is left out, and the stored manifest records why.
+                skipped.append({
+                    "image_id": image.pk,
+                    "resource_type": "enhanced",
+                    "reason": "No completed enhancement: left out (this package holds enhanced photos only)",
+                })
                 continue
             add_candidate(
-                image, "enhanced", "enhanced", enhancement.enhanced_file,
+                image, "enhanced", "", enhancement.enhanced_file,
                 enhancement.output_name or f"enhanced-{image.original_name}",
                 version="enhanced", enhancement_outcome=result_outcome(enhancement),
             )
@@ -183,14 +185,18 @@ def build_package_archive(package):
                 enhancement.output_name or f"enhanced-{image.original_name}",
             )
 
-    if package.package_type == DownloadPackage.PackageType.ACCEPTED_RESULTS and not candidates:
+    enhanced_only = package.package_type == DownloadPackage.PackageType.ACCEPTED_RESULTS
+    if enhanced_only and not candidates:
         raise PackageBuildError(
-            "The batch has no accepted images ready for download."
+            "The batch has no enhanced photos ready for download."
         )
 
-    report_content, report_content_type, report_extension = _report_bytes(package)
-    report_path = f"reports/batch-report.{report_extension}"
-    projected_files = len(candidates) + 2  # report and manifest
+    if enhanced_only:
+        report_content, report_content_type, report_extension, report_path = b"", None, None, None
+    else:
+        report_content, report_content_type, report_extension = _report_bytes(package)
+        report_path = f"reports/batch-report.{report_extension}"
+    projected_files = len(candidates) + (0 if enhanced_only else 2)  # the complete batch adds its report and manifest
     projected_bytes = sum(item["size"] for item in candidates) + len(report_content)
     if projected_files > maximum_files:
         raise PackageBuildError("The package would exceed the configured file-count limit.")
@@ -203,7 +209,7 @@ def build_package_archive(package):
         "package_type": package.package_type,
         "batch_id": package.batch_id,
         "generated_at": timezone.now().isoformat(),
-        "report": {
+        "report": None if enhanced_only else {
             "archive_path": report_path,
             "format": package.report_format,
             "content_type": report_content_type,
@@ -218,11 +224,8 @@ def build_package_archive(package):
             "included_images": len({item["image_id"] for item in candidates}),
             "included_files": len(candidates),
             **(
-                {
-                    "enhanced_files": sum(1 for item in candidates if item.get("version") == "enhanced"),
-                    "original_files": sum(1 for item in candidates if item.get("version") == "original"),
-                }
-                if package.package_type == DownloadPackage.PackageType.ACCEPTED_RESULTS else {}
+                {"enhanced_files": len(candidates), "original_files": 0}
+                if enhanced_only else {}
             ),
             "skipped_files": len(skipped),
             "uncompressed_bytes": projected_bytes,
@@ -254,8 +257,9 @@ def build_package_archive(package):
                     raise PackageBuildError(
                         "A selected source file became unavailable during packaging."
                     )
-            archive.writestr(report_path, report_content)
-            archive.writestr("manifest.json", manifest_content)
+            if not enhanced_only:
+                archive.writestr(report_path, report_content)
+                archive.writestr("manifest.json", manifest_content)
 
         checksum = hashlib.sha256()
         with temporary_path.open("rb") as package_stream:

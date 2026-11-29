@@ -143,7 +143,7 @@ class SecureDownloadTests(APITestCase):
             payload = package_file.read()
         return zipfile.ZipFile(io.BytesIO(payload))
 
-    def test_accepted_results_contains_only_accepted_enhanced_image_and_report(self):
+    def test_accepted_results_contains_only_the_accepted_enhanced_image(self):
         package = process_download_package(
             self._package("accepted_results", "csv").pk,
             "direct-package-task",
@@ -152,12 +152,14 @@ class SecureDownloadTests(APITestCase):
         self.assertEqual(len(package.file_checksum_sha256), 64)
         with self._zip_document(package) as archive:
             names = archive.namelist()
-            self.assertEqual(len([name for name in names if name.startswith("enhanced/")]), 1)
-            self.assertIn("reports/batch-report.csv", names)
-            self.assertIn("manifest.json", names)
-            manifest = json.loads(archive.read("manifest.json"))
+        # Only the enhanced photograph, at the top of the ZIP: no originals, no report, no manifest file.
+        self.assertEqual(len(names), 1)
+        self.assertNotIn("/", names[0])
+        manifest = package.manifest                                      # still stored with the package
+        self.assertEqual(names, [manifest["files"][0]["archive_path"]])
         self.assertEqual(manifest["package_type"], "accepted_results")
         self.assertEqual(manifest["summary"]["included_images"], 1)
+        self.assertIsNone(manifest["report"])
 
     def test_complete_batch_has_safe_folders_unique_names_report_and_manifest(self):
         package = process_download_package(
