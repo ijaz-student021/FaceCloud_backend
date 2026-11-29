@@ -16,6 +16,7 @@ from accounts.dashboard import build_user_dashboard
 from downloads.archives import build_package_archive
 from downloads.models import DownloadPackage
 from downloads.services import ensure_package_ready
+from enhancement.models import EnhancementStatus, ImageEnhancementResult
 from notifications.events import notify_quality_result
 from notifications.models import UserNotification
 from organizations.models import OrganizationMembership
@@ -196,10 +197,11 @@ class EverythingThatShowsTheVerdictTests(EffectiveDecisionBase):
         batch = self.batch("personal")
         personal = self.photo(batch, "needs_review", ["underexposed"])
         batch.processing_status = "completed"
-        batch.auto_enhance = True                                                        # it asked for automatic enhancement, so originals stand in where none finished
-        batch.save(update_fields=["processing_status", "auto_enhance"])
+        batch.save(update_fields=["processing_status"])
+        result = ImageEnhancementResult.objects.create(owner=self.owner, image=personal, preprocessing_result=personal.preprocessing_result, status=EnhancementStatus.COMPLETED, requested_level="auto", applied_level="medium", output_name="enhanced-personal.jpg")
+        result.enhanced_file.save("enhanced-personal.jpg", ContentFile(b"enhanced"), save=True)
         package = DownloadPackage.objects.create(owner=self.owner, batch=batch, package_type="accepted_results", report_format="json", status="queued", task_id="t")
-        ensure_package_ready(batch, "accepted_results")                                  # accepted photographs exist: it can be built (originals stand in)
+        ensure_package_ready(batch, "accepted_results")                                  # its enhanced copy can be packaged
         path, manifest, _size, _checksum = build_package_archive(package)
         with zipfile.ZipFile(path):
             pass

@@ -568,7 +568,7 @@ class PackageTests(Base):
     def package(self, kind="accepted_results"):
         return DownloadPackage.objects.create(owner=self.owner, batch=self.batch, package_type=kind, report_format="json", status="queued", task_id="t")
 
-    def test_the_accepted_results_zip_holds_the_enhanced_photo_where_there_is_one_and_the_original_for_the_rest_and_says_which(self):
+    def test_the_accepted_results_zip_holds_only_the_enhanced_photos_and_leaves_out_the_rest(self):
         enhanced, skipped, rejected = self.photo(), self.photo(), self.photo()
         self.decide(enhanced, "accepted")
         self.decide(skipped, "accepted", execute=False)
@@ -584,23 +584,23 @@ class PackageTests(Base):
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
         path.unlink()
-        by_image = {item["image_id"]: item for item in manifest["files"]}
-        self.assertEqual(set(by_image), {enhanced.pk, skipped.pk})
-        self.assertEqual((by_image[enhanced.pk]["version"], by_image[enhanced.pk]["resource_type"]), ("enhanced", "enhanced"))
-        self.assertTrue(by_image[enhanced.pk]["archive_path"].startswith("enhanced/"))
-        self.assertEqual((by_image[skipped.pk]["version"], by_image[skipped.pk]["resource_type"]), ("original", "original"))
-        self.assertTrue(by_image[skipped.pk]["archive_path"].startswith("original/"))
-        self.assertIn("original is included instead", by_image[skipped.pk]["reason"])
-        self.assertEqual((manifest["summary"]["enhanced_files"], manifest["summary"]["original_files"]), (1, 1))
-        self.assertEqual(len([name for name in names if name.startswith(("enhanced/", "original/"))]), 2)
+        self.assertEqual([item["image_id"] for item in manifest["files"]], [enhanced.pk])
+        self.assertEqual(manifest["files"][0]["version"], "enhanced")
+        self.assertEqual(names, [manifest["files"][0]["archive_path"]])                      # one photo, nothing else
+        self.assertNotIn("/", names[0])
+        self.assertEqual([item["image_id"] for item in manifest["skipped_files"]], [skipped.pk])
+        self.assertIn("enhanced photos only", manifest["skipped_files"][0]["reason"])
+        self.assertEqual((manifest["summary"]["enhanced_files"], manifest["summary"]["original_files"]), (1, 0))
 
-    def test_a_batch_that_asked_for_automatic_enhancement_can_be_packaged_even_if_none_finished(self):
+    def test_a_batch_that_asked_for_automatic_enhancement_and_none_finished_asks_for_an_enhancement(self):
         image = self.photo()
         self.decide(image, "accepted", execute=False)
         ImageEnhancementResult.objects.filter(image=image).update(status="failed")
         self.batch.processing_status = "completed"
         self.batch.save(update_fields=["processing_status"])
-        ensure_package_ready(self.batch, "accepted_results")                    # the originals stand in
+        with self.assertRaises(PackageNotReadyError) as raised:
+            ensure_package_ready(self.batch, "accepted_results")                    # no originals stand in any more
+        self.assertEqual(raised.exception.code, "enhancement_required")
 
     def test_a_batch_nobody_enhanced_and_that_did_not_ask_still_answers_enhancement_required(self):
         self.batch.auto_enhance = False
