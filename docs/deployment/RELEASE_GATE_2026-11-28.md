@@ -2,6 +2,12 @@
 
 **Nothing in this file has been executed on the VPS.** It is the plan the owner approves step by step. Every production-changing step below is marked **[APPROVAL]**.
 
+**Status 2026-11-29:**
+- **Backend merged.** The backend release was merged into `main` as ONE tree: PR #182, merge commit `79acdbf`. `git diff 79acdbf 30029a8` is empty, so `main` is exactly the CI-tested release candidate.
+- **Included PRs.** #175, #176, #177, #178, #179, #180 and #181 show as merged. #183 was closed because the RC already carries it as a cherry-pick. #184 and #185 were merged into the RC earlier.
+- **Deploy target.** Deploy the backend from `79acdbf`.
+- **Frontend not merged.** Frontend PR #14 (`74fde57`) stays unmerged until Step 3 and the Step 6 smoke test have passed on the VPS.
+
 ## What the release candidate contains
 
 Backend branch `release/backend-rc` (CI-only Draft PR #182) = `main` + #177 (PostgreSQL invitation hotfix) + #175 (download approval, OFF by default) + #176 (owner invitation, personal/organization isolation) + #179 (total-user plan limits 5 / 25 / 100) + #180 (member leave request) + #181 (suspended-member content lock) + #183 (Celery results ignored). Frontend branch `release/frontend-rc` (Draft PR #14) = `main` + frontend #13 + #12 (production builds can never be demo builds) + #11 + seat UI + leave-request UI.
@@ -15,8 +21,9 @@ On a database at `organizations 0013` the plan is: `organizations.0014` (downloa
 ## Step 0: read-only audit of the VPS (no approval needed, changes nothing)
 
 ```
-ssh -t deploy@2.24.154.198 'bash -s' < ~/FaceCloud_ops/vps_readonly_audit.sh | tee ~/Downloads/vps_audit_$(date +%F).txt
+scp ~/FaceCloud_ops/vps_readonly_audit.sh deploy@2.24.154.198:/tmp/fc_audit.sh && ssh -t deploy@2.24.154.198 'bash /tmp/fc_audit.sh; rm -f /tmp/fc_audit.sh' | tee ~/Downloads/vps_audit_$(date +%F).txt
 ```
+(Piping the script through `ssh ... 'bash -s' <` does not work: stdin is the script, so sudo has no terminal for its password prompt.)
 It prints services, nginx hostnames/timeouts, certificates, unit timeouts, the environment file's key NAMES (values only for a fixed safe list), the database engine, migration state and counts, pending migration plan, backups and media size. Read it before anything else: the VPS database is its own dataset and is not the 17-user local one.
 
 ## Step 1: backups and a restore proof **[APPROVAL: it writes backup files on the server]**
