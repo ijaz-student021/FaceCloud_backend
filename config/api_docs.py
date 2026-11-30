@@ -352,6 +352,7 @@ CATALOGUE = {
     "organizations_moderator_reviews_merge_identity_groups_create": ("Merge the identity groups behind a flagged duplicate", ""),
 
     # ---- system (administrators) ---------------------------------------------------------------------------------------
+    "health_retrieve": ("Is the service up (public)", "No sign-in. Answers `{\"status\": \"ok\"}` when the application and its database respond, and 503 `{\"status\": \"unavailable\"}` when the database cannot be reached. It reveals nothing else (no version, host or counts); deploy smoke tests and uptime monitors use it. The detailed page for administrators is `GET /api/system/health/`."),
     "system_health_retrieve": ("System health", "Database, cache, queue and storage reachability, and every model's state (`healthy` or `disabled`, installed, checksum verified). Administrators only."),
     "system_queue_retrieve": ("Queue status", "Active and stale background work per job type."),
     "system_analytics_retrieve": ("Platform analytics", "Platform-wide totals, rates and charts."),
