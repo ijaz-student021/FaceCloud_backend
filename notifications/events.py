@@ -566,7 +566,13 @@ def notify_admins_contact_message(message):
 
 
 def notify_admins_early_access(signup):
-    """Tell every administrator that an address was left for early access."""
+    """Tell every administrator that an address was left for early access (and whether the system already invited it)."""
+    after = {
+        "sent": " An invitation to create a user account was sent automatically.",
+        "account_exists": " No invitation was sent: an account with this address already exists.",
+        "already_invited": " No invitation was sent: one is already pending.",
+        "failed": " Sending the automatic invitation failed; invite this address from Invitations.",
+    }.get(getattr(signup, "auto_invite", ""), "")
     created = []
     for admin in _administrators():
         notification, _ = create_user_notification(
@@ -574,7 +580,7 @@ def notify_admins_early_access(signup):
             event_type=UserNotification.EventType.EARLY_ACCESS_SIGNUP,
             idempotency_key=f"early-access:{signup.pk}:{admin.pk}",
             title="New early-access e-mail",
-            message=f"{signup.email} asked for early access.",
+            message=f"{signup.email} asked for early access.{after}",
             resource_type="early_access",
             resource_id=signup.pk,
             action_path=f"/admin/inbox?kind=early_access&id={signup.pk}",

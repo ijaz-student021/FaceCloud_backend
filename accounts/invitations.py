@@ -108,6 +108,36 @@ def invite(*, actor, email, role, organization_id=None):
     return invitation
 
 
+def invite_from_early_access(email):
+    """A **user**-role invitation the system creates by itself for an address left in the landing page's early-access box.
+
+    Returns ``(invitation, token, outcome)``. ``outcome`` is ``"sent"`` when a new pending invitation was created (the caller sends the e-mail
+    with :func:`send_invitation_email` once the row is committed), ``"account_exists"`` or ``"already_invited"`` when nothing was created
+    (``invitation`` and ``token`` are then None). Never another role, never an organization, ``invited_by`` is empty: no administrator acted.
+    """
+    email = email.strip().lower()
+    if User.objects.annotate(lower_email=Lower("email")).filter(lower_email=email).exists():
+        return None, None, "account_exists"
+    _expire_stale()
+    if AccountInvitation.objects.filter(email=email, status=AccountInvitation.Status.PENDING).exists():
+        return None, None, "already_invited"
+    token = secrets.token_urlsafe(32)
+    try:
+        with transaction.atomic():
+            invitation = AccountInvitation.objects.create(
+                email=email, role="user", organization=None, token_hash=_hash(token), invited_by=None,
+                expires_at=timezone.now() + timedelta(hours=settings.ACCOUNT_INVITATION_TTL_HOURS),
+            )
+    except IntegrityError:          # the same address was invited at the same moment
+        return None, None, "already_invited"
+    return invitation, token, "sent"
+
+
+def send_invitation_email(invitation, token):
+    """Send the invitation e-mail now. Raises when the mail server refuses, so the caller can record the failure."""
+    _send(invitation, token)
+
+
 def resend(invitation, actor):
     assert_can_grant(actor, invitation.role)
     if invitation.status not in (AccountInvitation.Status.PENDING, AccountInvitation.Status.EXPIRED):
