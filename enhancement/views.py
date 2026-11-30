@@ -47,6 +47,7 @@ from .serializers import (
     ModelComparisonSummarySerializer,
     WatermarkOptionsSerializer,
 )
+from . import geometry as edit_geometry
 from . import policy as rendering_policy
 from .controls import INTENTS, RENDERER_VERSION, neutral_settings
 from .controls import contract as editor_contract
@@ -428,6 +429,7 @@ class GalleryEditorConfigurationView(APIView):
                 "intents": list(INTENTS),
                 "neutral_settings": neutral_settings(),
                 "controls": editor_contract(),
+                "geometry": edit_geometry.contract(),
             }
         )
 
@@ -482,6 +484,8 @@ def start_edit(request, result, mode, adjustments, *, claimed_version="", previe
     version = source_version(result)
     if claimed_version and claimed_version != version:
         raise StaleSource(version)
+    if adjustments.get("geometry") and result.output_width and result.output_height:
+        edit_geometry.check_size(result.output_width, result.output_height, adjustments["geometry"])
     task_id = uuid.uuid4().hex
     try:
         edit = ImageEditVersion.objects.create(
