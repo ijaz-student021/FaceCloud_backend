@@ -49,7 +49,7 @@ TAGS = [
     {"name": "notifications", "description": "In-app notifications and their preferences."},
     {"name": "privacy", "description": "Consents, data export, facial-data erasure and the user's own privacy audit."},
     {"name": "organizations", "description": "Organizations, members, invitations, moderation queues, exports and reports. Access depends on the caller's role in the organization."},
-    {"name": "contact", "description": "The public contact form."},
+    {"name": "contact", "description": "The public landing page: contact form, early-access signups and the public platform figures."},
     {"name": "search", "description": "The top-bar search over the caller's own photographs, person folders and upload batches."},
     {"name": "system", "description": "Administrator-only platform operations: health, queue, analytics, audit, security alerts, platform-wide images and failed jobs."},
 ]
@@ -281,6 +281,7 @@ CATALOGUE = {
     "privacy_facial_data_destroy": ("Erase my facial data", "Deletes face embeddings and identity groups. Cannot be undone."),
     "privacy_audit_retrieve": ("My privacy audit trail", "Consent changes and facial-data actions of the signed-in user."),
     "contact_create": ("Send a contact message", "Public contact form. 202 means accepted. The message is stored and shown to the administrators (admin inbox and a notification); it is also e-mailed to CONTACT_RECIPIENT_EMAILS when that is set."),
+    "public_stats_retrieve": ("Platform figures for the landing page (public)", "Aggregates only, over every account: `images_processed` (photographs not in the trash whose preprocessing completed), `faces_detected` (faces found by face validation on those), `face_detection_rate` (share of them with at least one face, 0..1, null when none), `avg_processing_seconds` (mean preprocessing time over the last `average_window_days` days, null when none), `person_folders` (active person folders) and `generated_at`. Cached on the server for about ten minutes and sent with `Cache-Control: public, max-age=600`."),
     "contact_early_access_create": ("Leave an e-mail address for early access", "The landing page's early-access box. 201 `registered` the first time, 200 `already_registered` for the same address (case-insensitive). The administrators are notified of a new address. Throttled per client address."),
     "contact_admin_summary_retrieve": ("Admin inbox counts", "`contact_unread`, `contact_total`, `early_access_unread`, `early_access_total`: what the admin inbox badge shows."),
     "contact_admin_messages_list": ("List the contact form messages", "Newest first: everything the person filled in (name, e-mail, company, reason, message), the delivery state and whether it has been read. `unread=1`, `q` (searches name, e-mail, company, reason and message) and `limit` (default 100, at most 500)."),
