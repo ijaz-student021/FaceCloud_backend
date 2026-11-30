@@ -92,13 +92,18 @@ class PublicStatsTests(TestCase):
         self.assertEqual(self.client.post(self.url, {}).status_code, 405)
 
     def test_it_is_throttled_per_client_address(self):
+        from unittest import mock
+
+        from rest_framework.throttling import SimpleRateThrottle
+
+        # DRF reads the rates once at import. Patch them where they live (the base class), never assign on a subclass: that would
+        # leave a shadowing attribute behind and silently break every later test that patches SimpleRateThrottle.
+        rates = {**SimpleRateThrottle.THROTTLE_RATES, "public_stats": "2/hour"}
+        with mock.patch.object(SimpleRateThrottle, "THROTTLE_RATES", rates):
+            codes = [self.client.get(self.url).status_code for _ in range(3)]
+        self.assertEqual(codes, [200, 200, 429])
+
+    def test_the_throttle_test_leaves_no_rate_table_on_the_subclass(self):
         from rest_framework.throttling import ScopedRateThrottle
 
-        # DRF reads the rates once at import, so the class attribute is what a test has to change.
-        original = ScopedRateThrottle.THROTTLE_RATES
-        ScopedRateThrottle.THROTTLE_RATES = {**original, "public_stats": "2/hour"}
-        try:
-            codes = [self.client.get(self.url).status_code for _ in range(3)]
-        finally:
-            ScopedRateThrottle.THROTTLE_RATES = original
-        self.assertEqual(codes, [200, 200, 429])
+        self.assertNotIn("THROTTLE_RATES", vars(ScopedRateThrottle))
