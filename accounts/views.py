@@ -82,8 +82,12 @@ logger = logging.getLogger(__name__)
 
 
 LoginResponseSerializer = inline_serializer("LoginResponse", {
-    "access": serializers.CharField(help_text="Short-lived (15 min) access token."),
-    "refresh": serializers.CharField(help_text="Rotating refresh token (7 days)."),
+    "access": serializers.CharField(help_text="Short-lived access token (ACCESS_TOKEN_MINUTES, 5 min by default; never past the session's absolute limit)."),
+    "refresh": serializers.CharField(help_text="Rotating refresh token. It lives only for the idle window (30 min, 15 min for an administrator) and each refresh starts that window again."),
+    "session": inline_serializer("SessionLimits", {
+        "idle_timeout_seconds": serializers.IntegerField(help_text="The session ends after this long without a refresh (1800, or 900 for an administrator)."),
+        "max_age_seconds": serializers.IntegerField(help_text="The session ends this long after the sign-in however active it is (86400, or 28800 for an administrator)."),
+    }),
     "role": serializers.ChoiceField(
         choices=User.ROLE_CHOICES,
         help_text="The portal the person belongs to (user, moderator or admin); always equal to `dashboard`.",

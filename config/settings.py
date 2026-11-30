@@ -1661,9 +1661,20 @@ SESSION_RECORD_RETENTION_DAYS = env.int("SESSION_RECORD_RETENTION_DAYS", default
 # it gets a fresh pair for the same session instead of being signed out (accounts/sessions.grace_reissue). 0 turns the grace off.
 REFRESH_ROTATION_GRACE_SECONDS = env.int("REFRESH_ROTATION_GRACE_SECONDS", default=20)
 
+# Session limits (accounts/sessions.py). IDLE: a session that is not used (no refresh) for this long ends by itself; each refresh starts the
+# window again. MAX: hours after the sign-in when the session ends however active it is (refresh answers 401 with code "session_expired").
+# Administrators (superusers and role "admin") get the *_ADMIN values. The access token is kept shorter than either idle window, so an
+# active person refreshes well inside it.
+SESSION_IDLE_MINUTES = env.int("SESSION_IDLE_MINUTES", default=30)
+SESSION_IDLE_MINUTES_ADMIN = env.int("SESSION_IDLE_MINUTES_ADMIN", default=15)
+SESSION_MAX_HOURS = env.int("SESSION_MAX_HOURS", default=24)
+SESSION_MAX_HOURS_ADMIN = env.int("SESSION_MAX_HOURS_ADMIN", default=8)
+ACCESS_TOKEN_MINUTES = env.int("ACCESS_TOKEN_MINUTES", default=5)
+
 SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
-    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=ACCESS_TOKEN_MINUTES),
+    # Only a default: every token this server issues gets the idle window of its owner instead (accounts/sessions.apply_limits).
+    "REFRESH_TOKEN_LIFETIME": timedelta(minutes=max(SESSION_IDLE_MINUTES, SESSION_IDLE_MINUTES_ADMIN)),
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": True,
