@@ -30,13 +30,17 @@ def get_client_ip(request):
 
 
 def record_auth_event(event, request=None, user=None, identifier="", details=None):
-    return AuthEvent.objects.create(
+    row = AuthEvent.objects.create(
         user=user,
         event=event,
         identifier=identifier[:254],
         ip_address=get_client_ip(request) if request else None,
         details=details or {},
     )
+    from .admin_alerts import on_auth_event
+
+    on_auth_event(event, request=request, user=user, identifier=identifier, details=details)        # the owner's security e-mail, if this one matters; never raises
+    return row
 
 
 def send_verification_email(user):

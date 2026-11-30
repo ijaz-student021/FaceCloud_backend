@@ -166,6 +166,9 @@ def record_audit_event(
         previous_value=previous_value or {}, new_value=new_value or {},
         reason=reason, ip_address=get_client_ip(request) if request is not None else None,
     )
+    from accounts.admin_alerts import on_organization_event
+
+    on_organization_event(organization, actor, action, reason=reason, request=request)        # the owner's security e-mail for an administrator's action; never raises
 
 
 def _unique_slug(base):
