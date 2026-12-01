@@ -35,11 +35,45 @@ def submit_message(**fields):
 
 
 def submit_early_access(email):
-    """Store an early-access address (once per address) and tell the administrators. Returns ``(signup, created)``."""
+    """Store an early-access address (once per address), invite it when EARLY_ACCESS_AUTO_INVITE is on, and tell the administrators.
+
+    Returns ``(signup, created)``. The answer to the visitor never depends on the invitation (an existing account or a pending invitation
+    is not revealed). The same address sent again gets a new invitation only when it has none pending (never sent, failed, or expired).
+    """
     signup, created = _get_or_create_signup(email)
+    if settings.EARLY_ACCESS_AUTO_INVITE:
+        _auto_invite(signup, created)
     if created:
-        transaction.on_commit(lambda: _tell_admins("early_access", signup))
+        transaction.on_commit(lambda: _tell_admins("early_access", signup))      # after the invitation's own callback: the notification says what happened
     return signup, created
+
+
+def _auto_invite(signup, created):
+    from accounts.invitations import invite_from_early_access
+
+    invitation, token, outcome = invite_from_early_access(signup.email)
+    if invitation is None and not created:
+        return          # nothing new for an address seen before: keep what its row already says
+    signup.auto_invite = outcome
+    signup.invitation = invitation if invitation is not None else signup.invitation
+    signup.save(update_fields=["auto_invite", "invitation"])
+    if invitation is not None:
+        transaction.on_commit(lambda: _send_auto_invitation(signup, invitation, token))
+
+
+def _send_auto_invitation(signup, invitation, token):
+    """Send the automatic invitation; never raises. On failure the invitation is cancelled so an administrator can invite the address by hand."""
+    from accounts.invitations import send_invitation_email
+    from accounts.models import AccountInvitation
+
+    try:
+        send_invitation_email(invitation, token)
+    except Exception:
+        logger.exception("Could not send the automatic early-access invitation for signup %s.", signup.pk)
+        AccountInvitation.objects.filter(pk=invitation.pk, status=AccountInvitation.Status.PENDING).update(
+            status=AccountInvitation.Status.CANCELLED, updated_at=timezone.now())
+        EarlyAccessSignup.objects.filter(pk=signup.pk).update(auto_invite=EarlyAccessSignup.AutoInvite.FAILED)
+        signup.auto_invite = EarlyAccessSignup.AutoInvite.FAILED
 
 
 def _get_or_create_signup(email):

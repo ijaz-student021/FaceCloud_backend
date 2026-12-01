@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import serializers
 
 from .models import ContactMessage, EarlyAccessSignup
@@ -43,14 +44,23 @@ class AdminContactMessageSerializer(serializers.ModelSerializer):
 
 class AdminEarlyAccessSerializer(serializers.ModelSerializer):
     is_read = serializers.SerializerMethodField()
+    invitation_status = serializers.SerializerMethodField(help_text="pending, accepted, cancelled or expired; null when no invitation was sent automatically.")
 
     class Meta:
         model = EarlyAccessSignup
-        fields = ("id", "email", "source", "is_read", "read_at", "created_at")
+        fields = ("id", "email", "source", "is_read", "read_at", "auto_invite", "invitation_status", "created_at")
         read_only_fields = fields
 
     def get_is_read(self, obj) -> bool:
         return obj.read_at is not None
+
+    def get_invitation_status(self, obj) -> str | None:
+        invitation = obj.invitation
+        if invitation is None:
+            return None
+        if invitation.status == "pending" and invitation.expires_at <= timezone.now():
+            return "expired"
+        return invitation.status
 
 
 class MarkReadSerializer(serializers.Serializer):

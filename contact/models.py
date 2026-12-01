@@ -40,9 +40,19 @@ class ContactMessage(models.Model):
 class EarlyAccessSignup(models.Model):
     """An e-mail address left in the landing page's "Enter your email for early access" box. One row per address (case-insensitive)."""
 
+    class AutoInvite(models.TextChoices):
+        NONE = "", "Not invited automatically (an administrator invites by hand)"
+        SENT = "sent", "Invitation sent automatically"
+        ACCOUNT_EXISTS = "account_exists", "Not sent: an account with this address already exists"
+        ALREADY_INVITED = "already_invited", "Not sent: an invitation for this address is already pending"
+        FAILED = "failed", "Sending the invitation failed; invite by hand"
+
     email = models.EmailField()
     source = models.CharField(max_length=32, default="landing")
     read_at = models.DateTimeField(null=True, blank=True, help_text="When an administrator opened it in the admin inbox; null = unread.")
+    # With EARLY_ACCESS_AUTO_INVITE on, the system sends a user-role invitation by itself (contact.services.submit_early_access).
+    auto_invite = models.CharField(max_length=16, choices=AutoInvite.choices, blank=True, default="")
+    invitation = models.ForeignKey("accounts.AccountInvitation", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:

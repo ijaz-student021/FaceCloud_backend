@@ -1353,6 +1353,9 @@ ORGANIZATION_PLAN_LIMITS = {
 }
 # Administrator invitations to create an account (accounts/invitations.py).
 ACCOUNT_INVITATION_TTL_HOURS = env.int("ACCOUNT_INVITATION_TTL_HOURS", default=72)
+# An address left in the landing page's early-access box is sent a user-role invitation at once, without waiting for an administrator
+# (contact.services.submit_early_access). False: the administrators invite each address by hand from Invitations, as before.
+EARLY_ACCESS_AUTO_INVITE = env.bool("EARLY_ACCESS_AUTO_INVITE", default=True)
 
 # Periodic maintenance. Nothing runs these unless a beat process is started
 # (scripts/run_beat.ps1 or `celery -A config beat`). Every entry is safe to run
