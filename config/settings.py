@@ -1590,6 +1590,14 @@ for _scope in list(REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]):
 # How long the landing page's public figures (GET /api/public/stats/) are kept before they are counted again.
 PUBLIC_STATS_CACHE_SECONDS = env.int("PUBLIC_STATS_CACHE_SECONDS", default=600)
 
+# Security switches for the public API host.
+# The interactive API documentation (/api/docs/, /api/redoc/ and /api/schema/) lists every endpoint: a map for an attacker. Production sets
+# API_DOCS_PUBLIC=False and the three addresses answer 404 (the docs stay in the repository: docs/api/openapi.yaml, scripts/export_api_docs.py).
+API_DOCS_PUBLIC = env.bool("API_DOCS_PUBLIC", default=True)
+# The Django admin's address. /admin/ is the first place a password-guessing bot looks; production moves it to a path only the owner knows
+# (DJANGO_ADMIN_PATH, for example "ops-<random>/"). Leading slashes are ignored and a trailing one is added.
+DJANGO_ADMIN_PATH = (env("DJANGO_ADMIN_PATH", default="admin/").strip().lstrip("/") or "admin/").rstrip("/") + "/"
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "FaceCloud API",
     "DESCRIPTION": INFO_DESCRIPTION,
