@@ -1654,6 +1654,10 @@ TEST_RUNNER = "config.test_runner.FaceCloudTestRunner"
 # long they are kept. With no recipient the form answers 503 instead of
 # pretending to work.
 CONTACT_RECIPIENT_EMAILS = env.list("CONTACT_RECIPIENT_EMAILS", default=[])
+# The platform owner's address(es) for admin-portal security e-mails: every admin sign-in and every important admin change (accounts/admin_alerts.py).
+# Empty: no such e-mail is sent. ADMIN_ALERT_TIME_ZONE is the clock the e-mails show next to UTC.
+ADMIN_ALERT_EMAILS = env.list("ADMIN_ALERT_EMAILS", default=[])
+ADMIN_ALERT_TIME_ZONE = env("ADMIN_ALERT_TIME_ZONE", default="Asia/Karachi")
 CONTACT_MESSAGE_RETENTION_DAYS = env.int("CONTACT_MESSAGE_RETENTION_DAYS", default=180)
 
 # Security alerts (security app). Within a sliding window of

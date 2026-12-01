@@ -30,3 +30,11 @@ def cleanup_login_attempts():
 def cleanup_pending_registrations():
     """The same code as ``manage.py cleanup_pending_registrations``, on a daily schedule."""
     return purge_stale_registrations()
+
+
+@shared_task(name="accounts.send_admin_alert", ignore_result=True)
+def send_admin_alert(to, subject, text, body):
+    """Send one admin-portal security e-mail (accounts/admin_alerts.py). A mail problem is logged there, never retried into a flood."""
+    from .admin_alerts import deliver
+
+    deliver(to, subject, text, body)
