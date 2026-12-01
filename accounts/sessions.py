@@ -4,8 +4,16 @@
 * Refresh requires the session to be active and moves it to the new refresh
   token (rotation).
 * Authentication refuses an access token whose session has ended, so revoking a
-  session takes effect at once, not when its 15-minute access token expires.
+  session takes effect at once, not when its short-lived access token expires.
 * Revoking blacklists the session's current refresh token as well.
+* Every session has two limits (``session_limits``): an **idle** window (the
+  refresh token lives only that long, and each refresh starts it again, so a
+  session nobody uses ends by itself) and an **absolute** one counted from the
+  sign-in (``session_started`` claim, kept through every rotation), after which
+  refresh is refused with the code ``session_expired`` even for an active
+  person. Administrators get the shorter limits (SESSION_IDLE_MINUTES_ADMIN,
+  SESSION_MAX_HOURS_ADMIN); everyone else SESSION_IDLE_MINUTES,
+  SESSION_MAX_HOURS.
 
 Tokens issued before sessions existed carry no ``sid``; they stay valid until
 they expire (at most the refresh lifetime) and are not listed.
@@ -20,10 +28,123 @@ from django.utils import timezone
 from .models import UserSession
 
 SID_CLAIM = "sid"
+SESSION_STARTED_CLAIM = "session_started"
 
 
-def _refresh_lifetime():
-    return settings.SIMPLE_JWT.get("REFRESH_TOKEN_LIFETIME", timedelta(days=7))
+def _is_admin(user):
+    from .services import dashboard_for_user
+
+    return dashboard_for_user(user) == "admin"
+
+
+def idle_window(user):
+    """How long a session may go without a refresh before it ends."""
+    minutes = settings.SESSION_IDLE_MINUTES_ADMIN if _is_admin(user) else settings.SESSION_IDLE_MINUTES
+    return timedelta(minutes=minutes)
+
+
+def max_session_age(user):
+    """How long after the sign-in a session ends however active it is."""
+    hours = settings.SESSION_MAX_HOURS_ADMIN if _is_admin(user) else settings.SESSION_MAX_HOURS
+    return timedelta(hours=hours)
+
+
+def session_limits(user):
+    """The two limits as the login response reports them to the frontend."""
+    return {"idle_timeout_seconds": int(idle_window(user).total_seconds()), "max_age_seconds": int(max_session_age(user).total_seconds())}
+
+
+def session_started(token, session=None):
+    """When the sign-in that this token descends from happened.
+
+    The ``session_started`` claim; for a token issued before the claim existed, its session's creation, else the token's own ``iat``.
+    """
+    from rest_framework_simplejwt.utils import datetime_from_epoch
+
+    value = token.get(SESSION_STARTED_CLAIM)
+    if value:
+        return datetime_from_epoch(value)
+    if session is None:
+        session = session_for_token(token)
+    if session is not None:
+        return session.created_at
+    return datetime_from_epoch(token["iat"]) if token.get("iat") else timezone.now()
+
+
+def session_deadline(token, user, session=None):
+    return session_started(token, session) + max_session_age(user)
+
+
+def apply_limits(refresh_token, user, started):
+    """Stamp the sign-in time and give the refresh token the idle window, never past the absolute deadline.
+
+    Returns the matching access token (its expiry capped at the same deadline).
+    """
+    from rest_framework_simplejwt.utils import datetime_to_epoch
+
+    refresh_token[SESSION_STARTED_CLAIM] = datetime_to_epoch(started)
+    deadline = started + max_session_age(user)
+    refresh_token.set_exp(from_time=min(refresh_token.current_time + idle_window(user), deadline), lifetime=timedelta(0))
+    return capped_access(refresh_token, deadline)
+
+
+def capped_access(refresh_token, deadline):
+    """The access token for ``refresh_token``, expiring no later than ``deadline``."""
+    from rest_framework_simplejwt.utils import datetime_to_epoch
+
+    access = refresh_token.access_token
+    if access["exp"] > datetime_to_epoch(deadline):
+        access.set_exp(from_time=deadline, lifetime=timedelta(0))
+    return access
+
+
+def signed_refresh_payload(raw_token):
+    """The claims of a refresh token this server signed, even when it is past its time or already rotated, else ``None``.
+
+    The signature (and audience and issuer) are verified; only the expiry and the blacklist are not looked at. Use it only
+    to explain a refusal or to END a session, never to grant access.
+    """
+    import jwt
+    from rest_framework_simplejwt.state import token_backend
+
+    try:
+        payload = jwt.decode(
+            raw_token, token_backend.get_verifying_key(raw_token), algorithms=[token_backend.algorithm],
+            audience=token_backend.audience, issuer=token_backend.issuer,
+            options={"verify_aud": token_backend.audience is not None, "verify_exp": False},
+        )
+    except Exception:  # noqa: BLE001 - not a token this server signed
+        return None
+    return payload if payload.get("token_type") == "refresh" else None
+
+
+def ended_session_reason(raw_token):
+    """For a refresh token refused as invalid: ``"session_expired"`` or ``"session_idle"`` when it is genuine and merely past its time, else ``None``.
+
+    The signature is still verified; only the expiry check is skipped, and the answer only chooses the message of a refusal.
+    """
+    from rest_framework_simplejwt.utils import datetime_from_epoch
+
+    payload = signed_refresh_payload(raw_token)
+    if payload is None or not payload.get("exp") or datetime_from_epoch(payload["exp"]) > timezone.now():
+        return None
+    user = UserSession._meta.get_field("user").related_model.objects.filter(pk=payload.get("user_id")).first()
+    if user is None:
+        return None
+    return "session_expired" if timezone.now() >= session_deadline(payload, user) else "session_idle"
+
+
+def token_expiry(token):
+    from rest_framework_simplejwt.utils import datetime_from_epoch
+
+    return datetime_from_epoch(token["exp"])
+
+
+def note_expiry(refresh_token):
+    """Keep the blacklist app's record of this refresh token in step with its (shortened) expiry."""
+    from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
+
+    OutstandingToken.objects.filter(jti=refresh_token["jti"]).update(expires_at=token_expiry(refresh_token), token=str(refresh_token))
 
 
 def start_session(user, request=None):
@@ -37,18 +158,23 @@ def start_session(user, request=None):
         user_agent=agent,
         ip_address=get_client_ip(request) if request is not None else None,
         last_seen_at=now,
-        expires_at=now + _refresh_lifetime(),
+        expires_at=now + idle_window(user),
     )
 
 
-def attach(session, refresh_token):
-    """Name the session in a newly issued refresh token (and its access tokens)."""
+def attach(session, refresh_token, user):
+    """Name the session in a newly issued refresh token, apply the session limits, and return the access token to hand out."""
     refresh_token[SID_CLAIM] = str(session.pk)
+    access = apply_limits(refresh_token, user, session.created_at)
+    note_expiry(refresh_token)
     session.refresh_jti = refresh_token["jti"]
-    session.save(update_fields=["refresh_jti"])
+    session.expires_at = token_expiry(refresh_token)
+    session.save(update_fields=["refresh_jti", "expires_at"])
+    return access
 
 
 def session_for_token(token):
+    """The session a refresh token (or its decoded claims) names, or ``None`` for a legacy token."""
     sid = token.get(SID_CLAIM)
     if not sid:
         return None
@@ -70,7 +196,7 @@ def record_rotation(new_refresh_token):
     now = timezone.now()
     UserSession.objects.filter(pk=session.pk).update(
         previous_refresh_jti=session.refresh_jti, rotated_at=now,
-        refresh_jti=new_refresh_token["jti"], last_seen_at=now, expires_at=now + _refresh_lifetime(),
+        refresh_jti=new_refresh_token["jti"], last_seen_at=now, expires_at=token_expiry(new_refresh_token),
     )
 
 
@@ -93,13 +219,18 @@ def grace_reissue(token, user):
         return None
     for outstanding in OutstandingToken.objects.filter(jti=session.refresh_jti):
         BlacklistedToken.objects.get_or_create(token=outstanding)
+    started = session_started(token, session)
+    if timezone.now() >= started + max_session_age(user):
+        return None
     fresh = RefreshToken.for_user(user)
     fresh["role"] = user.role
     fresh["token_version"] = user.token_version
     fresh[SID_CLAIM] = str(session.pk)
+    access = apply_limits(fresh, user, started)
+    note_expiry(fresh)
     now = timezone.now()
-    UserSession.objects.filter(pk=session.pk).update(refresh_jti=fresh["jti"], last_seen_at=now, expires_at=now + _refresh_lifetime())
-    return fresh
+    UserSession.objects.filter(pk=session.pk).update(refresh_jti=fresh["jti"], last_seen_at=now, expires_at=token_expiry(fresh))
+    return fresh, access
 
 
 def revoke(session, reason):

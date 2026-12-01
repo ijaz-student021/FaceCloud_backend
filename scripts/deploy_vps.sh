@@ -58,7 +58,7 @@ sudo systemctl restart facecloud-web facecloud-worker facecloud-beat
 sleep 6
 systemctl is-active facecloud-web facecloud-worker facecloud-beat
 echo "== 6. smoke test"
-sudo curl -s -o /dev/null -w "docs through gunicorn: %{http_code}\n" --unix-socket /run/facecloud/gunicorn.sock -H "Host: api.facecloudai.com" -H "X-Forwarded-Proto: https" http://localhost/api/docs/
+sudo curl -s -o /dev/null -w "health through gunicorn: %{http_code}\n" --unix-socket /run/facecloud/gunicorn.sock -H "Host: api.facecloudai.com" -H "X-Forwarded-Proto: https" http://localhost/api/health/
 echo
 echo "Done: release $REL."
 echo "Rollback: sudo tar -xzf /var/backups/facecloud/app-before-$REL-*.tgz -C /srv/facecloud && sudo systemctl restart facecloud-web facecloud-worker facecloud-beat"
@@ -68,4 +68,4 @@ scp -q "${SSH_OPTS[@]}" "/tmp/facecloud-$REL.tgz" "$HOST:~/facecloud-release.tgz
 scp -q "${SSH_OPTS[@]}" "$REMOTE_SCRIPT" "$HOST:~/facecloud-remote-deploy.sh"
 rm -f "$REMOTE_SCRIPT"
 ssh -t "${SSH_OPTS[@]}" "$HOST" "bash ~/facecloud-remote-deploy.sh $REL; rm -f ~/facecloud-remote-deploy.sh"
-curl -s -o /dev/null -w "public check https://api.facecloudai.com/api/docs/ -> %{http_code}\n" https://api.facecloudai.com/api/docs/
+curl -s -o /dev/null -w "public check https://api.facecloudai.com/api/health/ -> %{http_code}\n" https://api.facecloudai.com/api/health/

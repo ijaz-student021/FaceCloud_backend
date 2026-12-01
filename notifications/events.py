@@ -589,3 +589,27 @@ def notify_admins_early_access(signup):
         if notification:
             created.append(notification)
     return created
+
+
+def notify_admins_service_review(review):
+    """Tell every administrator that someone rated FaceCloud (the stars and the start of the comment; the full text is on the admin Reviews page)."""
+    who = review.user.get_username()
+    comment = " ".join(review.comment.split())
+    ellipsis = "..." if len(comment) > 120 else ""
+    quote = f': "{comment[:120]}{ellipsis}"' if comment else "."
+    created = []
+    for admin in _administrators():
+        notification, _ = create_user_notification(
+            recipient=admin,
+            event_type=UserNotification.EventType.SERVICE_REVIEW_SUBMITTED,
+            idempotency_key=f"service-review:{review.pk}:{admin.pk}",
+            title=f"New review: {review.rating}/5 stars",
+            message=f"{who} rated FaceCloud {review.rating}/5{quote}"[:500],
+            resource_type="service_review",
+            resource_id=review.pk,
+            action_path=f"/admin/reviews?id={review.pk}",
+            metadata={"review_id": review.pk, "rating": review.rating},
+        )
+        if notification:
+            created.append(notification)
+    return created

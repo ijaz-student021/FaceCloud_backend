@@ -51,6 +51,8 @@ EVENT_POLICY = {
     UserNotification.EventType.LEAVE_REQUEST_APPROVED: (None, True),
     UserNotification.EventType.LEAVE_REQUEST_DENIED: (None, True),
     UserNotification.EventType.LEAVE_REQUEST_CANCELLED: (None, False),
+    # For the administrators only: someone rated FaceCloud after a download. In-app, always on.
+    UserNotification.EventType.SERVICE_REVIEW_SUBMITTED: (None, False),
 }
 
 
@@ -68,7 +70,7 @@ def _safe_metadata(metadata):
             "filename", "batch_id", "image_id", "report_id", "package_id",
             "status", "accepted", "rejected", "needs_review", "failed", "format",
             "review_id", "organization_id", "source", "due_at", "folder_count", "suggested_merge_count",
-            "enhanced", "kept", "skipped", "total", "contact_id", "reason", "request_id", "approved", "denied",
+            "enhanced", "kept", "skipped", "total", "contact_id", "reason", "request_id", "approved", "denied", "rating",
         } and isinstance(value, (str, int, float, bool, type(None))):
             safe[str(key)[:40]] = value
     return safe
