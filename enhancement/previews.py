@@ -30,6 +30,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException, ValidationError
 
+from . import geometry as edit_geometry
 from . import policy as rendering_policy
 from .controls import RENDERER_VERSION
 from .editor_source import (
@@ -145,7 +146,7 @@ def _latest_revision(owner, result):
 
 def create_preview(result, owner, *, revision, mode, adjustments, size=None, claimed_version=""):
     """``(preview, created)``. Raises StaleSource or RevisionConflict (409), ValidationError (400)."""
-    from .services import apply_gallery_adjustments
+    from .services import apply_gallery_adjustments, record_geometry
 
     version = source_version(result)
     if claimed_version and claimed_version != version:
@@ -160,26 +161,32 @@ def create_preview(result, owner, *, revision, mode, adjustments, size=None, cla
         raise RevisionConflict(revision)
 
     source = ensure_source(result, version)
+    geometry = edit_geometry.normalize(adjustments.get("geometry"))
+    if geometry is not None:
+        edit_geometry.check_size(source.full_width, source.full_height, geometry)
     bgr, alpha = decode_with_alpha(_read(source.file))
+    # Crop, turn and straighten the bounded copy before it is brought to the preview size, so a tight crop keeps its detail.
+    bgr, alpha = edit_geometry.apply(bgr, geometry), edit_geometry.apply_alpha(alpha, geometry)
     bgr, alpha = resize_to_edge(bgr, alpha, edge)
     wants_blend = mode == "manual" and float(adjustments.get("intensity", 100.0)) < 100.0
     baseline = None
     if wants_blend:
-        baseline = _baseline(source, result)
+        baseline = edit_geometry.apply(_baseline(source, result), geometry)
         if baseline is not None and baseline.shape[:2] != bgr.shape[:2]:
             baseline = cv2.resize(baseline, (bgr.shape[1], bgr.shape[0]), interpolation=cv2.INTER_AREA)
     elif mode == "auto":
         # Auto compares a dark photograph's black level with the unenhanced photograph (auto_edit.py): a loader, so that it is read only when the photograph turns out to be low-key.
         def baseline():
-            return _baseline(source, result)
+            return edit_geometry.apply(_baseline(source, result), geometry)
 
     rendered, metadata = apply_gallery_adjustments(visible_for_measurement(bgr, alpha), mode, adjustments, baseline=baseline)
+    record_geometry(metadata, geometry)
     rendered = restore_hidden(rendered, bgr, alpha)
     image = attach(rendered, alpha)
     payload, output_format = _encode(image, alpha is not None)
     metadata["preview"] = {
         "edge": edge, "source_edge": max(source.width, source.height), "source_version": version,
-        "full_resolution": [source.full_width, source.full_height],
+        "full_resolution": list(edit_geometry.output_size(source.full_width, source.full_height, geometry)),
     }
 
     preview = EditPreview(

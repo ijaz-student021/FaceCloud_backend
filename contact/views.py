@@ -136,7 +136,7 @@ class AdminEarlyAccessListView(APIView):
 
     @extend_schema(responses={200: AdminEarlyAccessSerializer(many=True)})
     def get(self, request):
-        rows = _filtered(EarlyAccessSignup.objects.all(), request, ("email",))
+        rows = _filtered(EarlyAccessSignup.objects.select_related("invitation"), request, ("email",))
         total = rows.count()
         return Response({"count": total, "results": AdminEarlyAccessSerializer(rows[: _limit(request)], many=True).data})
 

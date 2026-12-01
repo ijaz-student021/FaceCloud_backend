@@ -566,7 +566,13 @@ def notify_admins_contact_message(message):
 
 
 def notify_admins_early_access(signup):
-    """Tell every administrator that an address was left for early access."""
+    """Tell every administrator that an address was left for early access (and whether the system already invited it)."""
+    after = {
+        "sent": " An invitation to create a user account was sent automatically.",
+        "account_exists": " No invitation was sent: an account with this address already exists.",
+        "already_invited": " No invitation was sent: one is already pending.",
+        "failed": " Sending the automatic invitation failed; invite this address from Invitations.",
+    }.get(getattr(signup, "auto_invite", ""), "")
     created = []
     for admin in _administrators():
         notification, _ = create_user_notification(
@@ -574,11 +580,35 @@ def notify_admins_early_access(signup):
             event_type=UserNotification.EventType.EARLY_ACCESS_SIGNUP,
             idempotency_key=f"early-access:{signup.pk}:{admin.pk}",
             title="New early-access e-mail",
-            message=f"{signup.email} asked for early access.",
+            message=f"{signup.email} asked for early access.{after}",
             resource_type="early_access",
             resource_id=signup.pk,
             action_path=f"/admin/inbox?kind=early_access&id={signup.pk}",
             metadata={"contact_id": signup.pk},
+        )
+        if notification:
+            created.append(notification)
+    return created
+
+
+def notify_admins_service_review(review):
+    """Tell every administrator that someone rated FaceCloud (the stars and the start of the comment; the full text is on the admin Reviews page)."""
+    who = review.user.get_username()
+    comment = " ".join(review.comment.split())
+    ellipsis = "..." if len(comment) > 120 else ""
+    quote = f': "{comment[:120]}{ellipsis}"' if comment else "."
+    created = []
+    for admin in _administrators():
+        notification, _ = create_user_notification(
+            recipient=admin,
+            event_type=UserNotification.EventType.SERVICE_REVIEW_SUBMITTED,
+            idempotency_key=f"service-review:{review.pk}:{admin.pk}",
+            title=f"New review: {review.rating}/5 stars",
+            message=f"{who} rated FaceCloud {review.rating}/5{quote}"[:500],
+            resource_type="service_review",
+            resource_id=review.pk,
+            action_path=f"/admin/reviews?id={review.pk}",
+            metadata={"review_id": review.pk, "rating": review.rating},
         )
         if notification:
             created.append(notification)

@@ -273,21 +273,23 @@ def dashboard_for_user(user):
 def issue_login_tokens(user, request=None):
     """The same ``{refresh, access, user, role, dashboard}`` shape every login path returns.
 
-    Each login starts a session (accounts/sessions.py) named in both tokens.
+    Each login starts a session (accounts/sessions.py) named in both tokens, with its idle and absolute limits applied.
     """
     from rest_framework_simplejwt.tokens import RefreshToken
 
     from .serializers import UserSerializer  # deferred: serializers.py imports this module
-    from .sessions import attach, start_session
+    from .sessions import attach, session_limits, start_session
 
     token = RefreshToken.for_user(user)
     token["role"] = user.role
     token["token_version"] = user.token_version
-    attach(start_session(user, request), token)
+    access = attach(start_session(user, request), token, user)
     portal = dashboard_for_user(user)
     return {
         "refresh": str(token),
-        "access": str(token.access_token),
+        "access": str(access),
+        # The idle window and the absolute limit of this session (accounts/sessions.py), so the frontend's inactivity timer matches the server's.
+        "session": session_limits(user),
         "user": UserSerializer(user).data,
         # The frontend keeps ``role`` as its session role and routes on ``dashboard``: they are the same value.
         "role": portal,

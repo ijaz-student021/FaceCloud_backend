@@ -14,26 +14,30 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from django.conf import settings
 from django.contrib import admin
 from django.urls import path, include
+
+from contact.public_stats import PublicStatsView
 from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularRedocView,
     SpectacularSwaggerView,
 )
 
+from config.health import LiveHealthView
+
 # An unknown address or an uncaught exception under /api/ answers JSON, not Django's HTML page (config/errors.py).
 handler404 = "config.errors.not_found"
 handler500 = "config.errors.server_error"
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
-    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
-    path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
-    path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+    path(settings.DJANGO_ADMIN_PATH, admin.site.urls),                # "admin/" unless production moves it (DJANGO_ADMIN_PATH)
+    path("api/health/", LiveHealthView.as_view(), name="health-live"),   # public "is it up" check for deploys and monitors
     path("api/auth/", include("accounts.urls")),
     path("api/user/", include("accounts.user_urls")),
     path("api/contact/", include("contact.urls")),
+    path("api/reviews/", include("reviews.urls")),
     path("api/camera/", include("camera.urls")),
     path("api/images/", include("uploads.urls")),
     path("api/images/", include("thumbnails.urls")),
@@ -56,4 +60,13 @@ urlpatterns = [
     path("api/organizations/", include("moderation.urls")),
     path("api/organizations/", include("privacy.organization_urls")),
     path("api/organizations/", include("downloads.organization_urls")),
+    path("api/public/stats/", PublicStatsView.as_view(), name="public-stats"),
 ]
+
+# The interactive API documentation: on unless production switches it off (API_DOCS_PUBLIC=False), then these addresses answer 404.
+if settings.API_DOCS_PUBLIC:
+    urlpatterns += [
+        path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+        path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+        path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+    ]
