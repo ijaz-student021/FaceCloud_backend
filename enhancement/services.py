@@ -32,6 +32,7 @@ from uploads.decoding import to_working_colour
 from uploads.models import ImagePreprocessingResult, UploadBatch
 from quality_control.models import ImageQualityDecision
 
+from . import geometry as edit_geometry
 from . import policy as rendering_policy
 from .auto_edit import recommend_adaptive_adjustments
 from .controls import (
@@ -3128,7 +3129,7 @@ def apply_gallery_adjustments(source, mode, requested_adjustments=None, baseline
         controls = recommendation["controls"]
         intensity = 100.0
     else:
-        validated = validate_controls({key: value for key, value in requested_raw.items() if key != "intent"})
+        validated = validate_controls({key: value for key, value in requested_raw.items() if key not in ("intent", "geometry")})
         intensity = validated.pop("intensity")
         controls = validated
 
@@ -3229,6 +3230,26 @@ def apply_gallery_adjustments(source, mode, requested_adjustments=None, baseline
     return rendered, metadata
 
 
+def _geometric_baseline_loader(load, full_size, geometry):
+    """A baseline loader that cuts the unenhanced photo exactly as the enhanced one: brought to the enhanced image's size, then the geometry."""
+    def loader():
+        baseline = load()
+        if baseline is None:
+            return None
+        if (baseline.shape[1], baseline.shape[0]) != tuple(full_size):
+            baseline = cv2.resize(baseline, tuple(full_size), interpolation=cv2.INTER_CUBIC)
+        return edit_geometry.apply(baseline, geometry)
+    return loader
+
+
+def record_geometry(metadata, geometry):
+    """Say in the render metadata what crop, turn and straighten were applied; a cut photo is never reported as unchanged."""
+    if geometry is None:
+        return
+    metadata["geometry"] = geometry
+    metadata["outcome"] = "rendered"
+
+
 def _read_preprocessed_baseline(preprocessing):
     """Decode the pre-AI-enhancement image, for the intensity blend slider."""
     if not preprocessing.processed_file:
@@ -3323,13 +3344,23 @@ def process_image_edit(edit, token=None, resume_token=""):
             source, alpha = read_enhanced_with_alpha(result)
         instrument.progress(ENHANCING, MODELS_FROM)
         requested = dict(edit.requested_adjustments or {})
+        geometry = edit_geometry.normalize(requested.get("geometry"))
+        baseline = lambda: _read_preprocessed_baseline(preprocessing)       # noqa: E731 - decoded only when the intensity slider is below 100
+        if geometry is not None:
+            # Crop, turn and straighten first (geometry.py), the enhanced image, its transparency and the unenhanced baseline alike.
+            with instrument.stage("geometry"):
+                full_size = (source.shape[1], source.shape[0])
+                source = edit_geometry.apply(source, geometry)
+                alpha = edit_geometry.apply_alpha(alpha, geometry)
+            baseline = _geometric_baseline_loader(baseline, full_size, geometry)
         with instrument.stage("prepare"):
             measured = visible_for_measurement(source, alpha)
         rendered, metadata = apply_gallery_adjustments(
             measured, edit.mode, requested,
-            baseline=lambda: _read_preprocessed_baseline(preprocessing),       # decoded only when the intensity slider is below 100
+            baseline=baseline,
             instrument=instrument,
         )
+        record_geometry(metadata, geometry)
         instrument.progress(FINISHING, FINISHING_AT)
         with instrument.stage("restore_alpha"):
             rendered = restore_hidden(rendered, source, alpha)
