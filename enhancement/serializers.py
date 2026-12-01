@@ -2,6 +2,7 @@ from drf_spectacular.utils import extend_schema_field, inline_serializer
 from rest_framework import serializers
 
 from . import comparison as comparison_engine
+from . import geometry as edit_geometry
 from . import watermark as wm
 from .controls import INTENTS, ControlsSerializer
 from .outcome import result_lighting, result_outcome, result_summary
@@ -137,12 +138,23 @@ class GalleryEditRequestSerializer(serializers.Serializer):
         required=False, allow_blank=True, max_length=32,
         help_text="Optional: the source_version this edit is meant for; a 409 stale_source if it is no longer current.",
     )
+    geometry = edit_geometry.GeometrySerializer(
+        required=False, allow_null=True, default=None,
+        help_text=(
+            "Optional crop, quarter-turn and straighten, in auto and manual mode alike. Applied before the tone controls, to the preview "
+            "and the full-resolution save the same way; the saved version and its download come out cropped. Omitted, null or neutral "
+            "changes nothing. Stored in requested_adjustments as `geometry`."
+        ),
+    )
 
     def validate(self, attrs):
         if attrs["mode"] == EditMode.AUTO:
             attrs["adjustments"] = {"intent": attrs["intent"]}
         elif self.initial_data.get("intent") not in (None, "auto"):
             raise serializers.ValidationError({"intent": "Intent applies to auto mode only."})
+        geometry = edit_geometry.normalize(attrs.pop("geometry", None))
+        if geometry is not None:
+            attrs["adjustments"] = {**attrs["adjustments"], "geometry": geometry}
         return attrs
 
 
@@ -666,6 +678,9 @@ class EditorConfigurationSerializer(serializers.Serializer):
         child=serializers.FloatField(), help_text="What Reset sets: a render with these values changes nothing.",
     )
     controls = serializers.DictField(child=EditorControlSpecSerializer())
+    geometry = serializers.DictField(
+        help_text="Crop, rotate and straighten: order, ranges, minimum crop and the aspect presets (`enhancement/geometry.py`).",
+    )
 
 
 class PreviewRequestSerializer(GalleryEditRequestSerializer):
@@ -704,7 +719,10 @@ class EditPreviewSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField(help_text="Authenticated URL of this preview's own image (immutable).")
     latest_revision = serializers.SerializerMethodField()
     is_latest = serializers.SerializerMethodField(help_text="False when a newer revision of this image exists.")
-    render = serializers.SerializerMethodField(help_text="What the renderer recorded: outcome, guard reductions, fallbacks, auto recipe.")
+    render = serializers.SerializerMethodField(help_text=(
+        "What the renderer recorded: outcome, guard reductions, fallbacks, auto recipe, the applied `geometry` (when any) and "
+        "`full_resolution`, the [width, height] a save of these settings renders (after any crop or turn)."
+    ))
 
     class Meta:
         model = EditPreview
@@ -734,8 +752,11 @@ class EditPreviewSerializer(serializers.ModelSerializer):
     def get_render(self, preview) -> dict:
         metadata = preview.render_metadata or {}
         keys = ("outcome", "renderer_version", "render_policy", "validated", "safety_strength", "safety_reasons",
-                "guard_reductions", "fallback_reasons", "auto", "transparency", "model_controls")
-        return {key: metadata[key] for key in keys if key in metadata}
+                "guard_reductions", "fallback_reasons", "auto", "transparency", "model_controls", "geometry")
+        render = {key: metadata[key] for key in keys if key in metadata}
+        if "full_resolution" in (metadata.get("preview") or {}):
+            render["full_resolution"] = metadata["preview"]["full_resolution"]  # the size a save renders, after any crop
+        return render
 
 
 class PreviewListSerializer(serializers.Serializer):
