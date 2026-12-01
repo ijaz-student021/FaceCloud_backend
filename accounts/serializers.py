@@ -20,7 +20,8 @@ from .overrides import clean_override_reason
 from .services import (ModeratorWithoutOrganization, dashboard_for_user, derive_username, has_moderator_organization,
                        issue_login_tokens, record_auth_event,
                        resolve_moderator_organization, split_full_name)
-from .sessions import record_rotation, token_session_is_active
+from .sessions import (apply_limits, capped_access, ended_session_reason, record_rotation, revoke, session_deadline, session_for_token,
+                       session_started, token_session_is_active)
 
 User = get_user_model()
 
@@ -176,6 +177,19 @@ class FaceCloudTokenObtainPairSerializer(serializers.Serializer):
         return issue_login_tokens(user, request)
 
 
+SESSION_ENDED_MESSAGES = {
+    "session_idle": "You were signed out because the session was not used for a while. Please sign in again.",
+    "session_expired": "Your session has reached its time limit. Please sign in again.",
+}
+
+
+def session_ended(code):
+    """A 401 ``{"detail", "code"}`` the frontend shows as "please sign in again" (``session_idle`` or ``session_expired``)."""
+    from rest_framework_simplejwt.exceptions import InvalidToken
+
+    return InvalidToken({"detail": SESSION_ENDED_MESSAGES[code], "code": code})
+
+
 class FaceCloudTokenRefreshSerializer(TokenRefreshSerializer):
     def validate(self, attrs):
         from rest_framework_simplejwt.exceptions import TokenError
@@ -185,6 +199,9 @@ class FaceCloudTokenRefreshSerializer(TokenRefreshSerializer):
         try:
             token = RefreshToken(attrs["refresh"])
         except TokenError:
+            reason = ended_session_reason(attrs["refresh"])
+            if reason:
+                raise session_ended(reason) from None
             # Signature and expiry still checked (UntypedToken); only "already rotated" may be forgiven, and only by sessions.grace_reissue below.
             token = UntypedToken(attrs["refresh"])
             if token.get("token_type") != "refresh":
@@ -200,10 +217,11 @@ class FaceCloudTokenRefreshSerializer(TokenRefreshSerializer):
             usable = user is not None and user.is_active and user.is_email_verified and not user.is_suspended and token.get("token_version", 0) == user.token_version
             if user is not None and user.role == "moderator" and not has_moderator_organization(user):
                 usable = False
-            fresh = grace_reissue(token, user) if usable else None
-            if fresh is None:
+            reissued = grace_reissue(token, user) if usable else None
+            if reissued is None:
                 raise InvalidToken("Token is blacklisted")
-            return {"access": str(fresh.access_token), "refresh": str(fresh)}
+            fresh, access = reissued
+            return {"access": str(access), "refresh": str(fresh)}
         if not user or not user.is_active:
             raise serializers.ValidationError({"detail": "Account is inactive."})
         if not user.is_email_verified:
@@ -216,10 +234,27 @@ class FaceCloudTokenRefreshSerializer(TokenRefreshSerializer):
             raise serializers.ValidationError({"detail": "This token has been revoked."})
         if not token_session_is_active(token, user):
             raise serializers.ValidationError({"detail": "This session has been signed out."})
-        data = super().validate(attrs)
-        if "refresh" in data:
-            record_rotation(RefreshToken(data["refresh"]))
-        return data
+        from django.utils import timezone
+
+        session = session_for_token(token)
+        if timezone.now() >= session_deadline(token, user, session):
+            # The absolute limit: however active, the person signs in again (accounts/sessions.py).
+            if session is not None:
+                revoke(session, "session_expired")
+            raise session_ended("session_expired")
+        started = session_started(token, session)
+        if not api_settings.ROTATE_REFRESH_TOKENS:
+            return {"access": str(capped_access(token, session_deadline(token, user, session)))}
+        # SimpleJWT's own rotation (blacklist the presented token, new jti and iat), but with this person's idle window and the
+        # sign-in time carried over instead of the fixed REFRESH_TOKEN_LIFETIME.
+        if api_settings.BLACKLIST_AFTER_ROTATION:
+            token.blacklist()
+        token.set_jti()
+        token.set_iat()
+        access = apply_limits(token, user, started)
+        token.outstand()
+        record_rotation(token)
+        return {"access": str(access), "refresh": str(token)}
 
 
 PROFILE_TEXT_FIELDS = ("display_name", "organization_name", "job_title", "country")
