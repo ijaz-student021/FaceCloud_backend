@@ -50,6 +50,7 @@ TAGS = [
     {"name": "privacy", "description": "Consents, data export, facial-data erasure and the user's own privacy audit."},
     {"name": "organizations", "description": "Organizations, members, invitations, moderation queues, exports and reports. Access depends on the caller's role in the organization."},
     {"name": "contact", "description": "The public contact form."},
+    {"name": "reviews", "description": "The one-time \"How was FaceCloud?\" rating asked after a download, and the administrators' list of reviews."},
     {"name": "search", "description": "The top-bar search over the caller's own photographs, person folders and upload batches."},
     {"name": "system", "description": "Administrator-only platform operations: health, queue, analytics, audit, security alerts, platform-wide images and failed jobs."},
 ]
@@ -289,6 +290,10 @@ CATALOGUE = {
     "contact_admin_early_access_list": ("List the early-access e-mail addresses", "Newest first, with `is_read`. `unread=1`, `q` and `limit` as for the messages."),
     "contact_admin_early_access_partial_update": ("Mark an early-access address read or unread", "`{\"read\": true}` (the default) or `false`."),
     "contact_admin_mark_all_read_create": ("Mark the inbox read", "`{\"kind\": \"contact\" | \"early_access\" | \"all\"}` (default all). Answers with how many were marked."),
+    "reviews_prompt_retrieve": ("Should the review card be shown?", "`should_ask` is true only for a user-portal person (organization members included; never moderators or administrators) who has neither reviewed nor dismissed it, so a person is asked at most once. `status` is `not_asked`, `submitted` or `dismissed`."),
+    "reviews_create": ("Send a review of FaceCloud", "`rating` 1-5 (whole stars, required) and an optional `comment` (up to 2000 characters). 201 the first time; 409 `review_already_answered` when the person has already reviewed or dismissed; 403 for moderators and administrators. The administrators get an in-app notification."),
+    "reviews_dismiss_create": ("Close the review card for good", "\"Not now\": records a dismissal so the card is never shown again. Idempotent: when the person has already answered, answers with that answer unchanged. 403 for moderators and administrators."),
+    "reviews_admin_retrieve": ("List the reviews (administrators)", "Submitted reviews newest first, with who wrote them, and `summary`: `count`, `average` (2 places, null when none), `distribution` (keys `1`-`5`) and `dismissed`. `rating` keeps one star value; `limit` (default 50, at most 200) and `offset` page through."),
 
     # ---- organizations -------------------------------------------------------------------------------------------------
     "organizations_list": ("List my organizations", "Organizations the caller has an active membership in, each with the caller's role."),

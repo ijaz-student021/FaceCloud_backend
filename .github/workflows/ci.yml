@@ -83,7 +83,7 @@ jobs:
       - name: Static analysis (medium and high severity)
         run: >-
           bandit -r accounts activity config contact downloads duplicates enhancement
-          events identities moderation notifications operations organizations privacy
+          events identities moderation notifications operations organizations privacy reviews
           quality_control reports search sharing thumbnails uploads validation scripts
           -x "*/tests.py,*/test_*.py,*/migrations,enhancement/archs" -ll
 

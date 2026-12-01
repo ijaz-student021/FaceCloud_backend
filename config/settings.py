@@ -89,6 +89,7 @@ INSTALLED_APPS = [
     "organizations",
     "moderation",
     "contact",
+    "reviews",
     "security",
     "camera",
     "search",
@@ -1532,6 +1533,7 @@ REST_FRAMEWORK = {
         "verification_status": "60/hour",
         "contact": "5/hour",
         "early_access": "10/hour",
+        "service_review": "30/hour",
         "edit_preview": "1200/hour",
         "advisor": "60/hour",
         "invitation": "30/hour",
@@ -1712,7 +1714,7 @@ SECURE_HSTS_PRELOAD = os.environ.get("SECURE_HSTS_PRELOAD", "False").lower() == 
 LOG_LEVEL = env("LOG_LEVEL", default="INFO").upper()
 LOG_FILE = env("LOG_FILE", default="")
 _APP_LOGGERS = (
-    "accounts", "activity", "config", "contact", "downloads", "duplicates", "enhancement", "events", "identities", "moderation",
+    "accounts", "activity", "config", "contact", "downloads", "reviews", "duplicates", "enhancement", "events", "identities", "moderation",
     "notifications", "operations", "organizations", "privacy", "quality_control", "reports", "security", "sharing", "thumbnails", "uploads",
     "validation", "albums", "memories", "places", "search",
 )
