@@ -36,7 +36,7 @@ from .dashboard import build_user_dashboard
 from .permissions import IsAdminRole
 from .sessions import revoke as revoke_session
 from .sessions import revoke_all as revoke_all_sessions
-from .sessions import session_for_token
+from .sessions import session_for_token, signed_refresh_payload
 from .serializers import (
     MAX_PASSWORD_LENGTH,
     TOO_LONG_PASSWORD,
@@ -821,7 +821,13 @@ class LogoutView(APIView):
             if session is not None and session.user_id == request.user.pk:
                 revoke_session(session, "logout")
         except TokenError:
-            return Response({"detail": "Invalid refresh token."}, status=status.HTTP_400_BAD_REQUEST)
+            # A refresh token that is genuine but already rotated or past its time still names its session: end that
+            # session (which also blacklists whatever refresh token it has now), so signing out always revokes it.
+            payload = signed_refresh_payload(serializer.validated_data["refresh"])
+            session = session_for_token(payload) if payload and str(payload.get("user_id")) == str(request.user.pk) else None
+            if session is None or session.user_id != request.user.pk:
+                return Response({"detail": "Invalid refresh token."}, status=status.HTTP_400_BAD_REQUEST)
+            revoke_session(session, "logout")
         record_auth_event("logout", request, request.user, request.user.email)
         return Response(status=status.HTTP_204_NO_CONTENT)
 

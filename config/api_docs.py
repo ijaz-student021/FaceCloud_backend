@@ -82,7 +82,7 @@ CATALOGUE = {
     "user_activity_retrieve": ("My recent activity", ""),
     "user_sessions_list": ("My active sessions", "The signed-in user's active sessions (devices), most recent first, with the current one marked."),
     "user_sessions_revoke_create": ("Sign a session out", "Signs one of the user's sessions out at once; its tokens stop working."),
-    "user_logout_create": ("Log out", "Signs the current session out (send the `refresh` token)."),
+    "user_logout_create": ("Log out", "Signs the current session out (send the `refresh` token). A genuine refresh token that was already rotated or is past its time still ends its session; a token that is not yours or was not signed here answers 400."),
     "user_logout_all_create": ("Log out everywhere", "Signs out every session of the user."),
     "user_change_password_create": ("Change my password", "Send `current_password` and `new_password`. Existing tokens are revoked, so sign in again."),
     "user_delete_account_destroy": ("Delete my account", "Deletes the account after the password is confirmed (send `password`). Permanent."),

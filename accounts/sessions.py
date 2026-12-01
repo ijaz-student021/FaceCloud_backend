@@ -98,14 +98,14 @@ def capped_access(refresh_token, deadline):
     return access
 
 
-def ended_session_reason(raw_token):
-    """For a refresh token refused as invalid: ``"session_expired"`` or ``"session_idle"`` when it is genuine and merely past its time, else ``None``.
+def signed_refresh_payload(raw_token):
+    """The claims of a refresh token this server signed, even when it is past its time or already rotated, else ``None``.
 
-    The signature is still verified; only the expiry check is skipped, and the answer only chooses the message of a refusal.
+    The signature (and audience and issuer) are verified; only the expiry and the blacklist are not looked at. Use it only
+    to explain a refusal or to END a session, never to grant access.
     """
     import jwt
     from rest_framework_simplejwt.state import token_backend
-    from rest_framework_simplejwt.utils import datetime_from_epoch
 
     try:
         payload = jwt.decode(
@@ -113,9 +113,20 @@ def ended_session_reason(raw_token):
             audience=token_backend.audience, issuer=token_backend.issuer,
             options={"verify_aud": token_backend.audience is not None, "verify_exp": False},
         )
-    except Exception:  # noqa: BLE001 - not a token this server signed: the ordinary refusal applies
+    except Exception:  # noqa: BLE001 - not a token this server signed
         return None
-    if payload.get("token_type") != "refresh" or not payload.get("exp") or datetime_from_epoch(payload["exp"]) > timezone.now():
+    return payload if payload.get("token_type") == "refresh" else None
+
+
+def ended_session_reason(raw_token):
+    """For a refresh token refused as invalid: ``"session_expired"`` or ``"session_idle"`` when it is genuine and merely past its time, else ``None``.
+
+    The signature is still verified; only the expiry check is skipped, and the answer only chooses the message of a refusal.
+    """
+    from rest_framework_simplejwt.utils import datetime_from_epoch
+
+    payload = signed_refresh_payload(raw_token)
+    if payload is None or not payload.get("exp") or datetime_from_epoch(payload["exp"]) > timezone.now():
         return None
     user = UserSession._meta.get_field("user").related_model.objects.filter(pk=payload.get("user_id")).first()
     if user is None:
@@ -163,6 +174,7 @@ def attach(session, refresh_token, user):
 
 
 def session_for_token(token):
+    """The session a refresh token (or its decoded claims) names, or ``None`` for a legacy token."""
     sid = token.get(SID_CLAIM)
     if not sid:
         return None

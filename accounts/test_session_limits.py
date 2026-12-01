@@ -152,3 +152,34 @@ class SessionLimitTests(TestCase):
         self.assertEqual(again.status_code, 200, again.content)
         self.assertEqual(RefreshToken(again.json()["refresh"])[SESSION_STARTED_CLAIM], started)
         self.assertAbout(self.expiry(again.json()["refresh"]), timezone.now() + timedelta(minutes=30))
+
+    # ---- signing out always ends the session -------------------------------------------------------------------------
+    def logout(self, access, refresh):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+        return client.post("/api/user/logout/", {"refresh": refresh}, format="json")
+
+    def test_sign_out_with_an_already_rotated_refresh_token_still_ends_the_session(self):
+        tokens = self.login(self.user)
+        rotated = self.refresh(tokens["refresh"]).json()
+        response = self.logout(rotated["access"], tokens["refresh"])  # the client sent the token from before the rotation
+        self.assertEqual(response.status_code, 204, response.content)
+        self.assertIsNotNone(UserSession.objects.get(user=self.user).revoked_at)
+        self.assertEqual(self.refresh(rotated["refresh"]).status_code, 401)  # the newer token died with the session
+
+    def test_sign_out_with_a_refresh_token_past_its_idle_window_still_ends_the_session(self):
+        tokens = self.login(self.user)
+        stale = self.edited(tokens["refresh"], exp=datetime_to_epoch(timezone.now() - timedelta(minutes=1)))
+        response = self.logout(tokens["access"], stale)
+        self.assertEqual(response.status_code, 204, response.content)
+        self.assertIsNotNone(UserSession.objects.get(user=self.user).revoked_at)
+
+    def test_sign_out_refuses_a_forged_token_or_another_persons_token(self):
+        mine, theirs = self.login(self.user), self.login(self.admin)
+        header, payload, signature = mine["refresh"].split(".")
+        self.assertEqual(self.logout(mine["access"], f"{header}.{payload}.{signature[::-1]}").status_code, 400)
+        theirs_rotated = self.refresh(theirs["refresh"])
+        self.assertEqual(theirs_rotated.status_code, 200)
+        self.assertEqual(self.logout(mine["access"], theirs["refresh"]).status_code, 400)
+        self.assertIsNone(UserSession.objects.get(user=self.admin).revoked_at)
+        self.assertIsNone(UserSession.objects.get(user=self.user).revoked_at)
