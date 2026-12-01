@@ -60,6 +60,7 @@ class UserNotification(models.Model):
         LEAVE_REQUEST_APPROVED = "leave_request_approved", "Leave request approved"
         LEAVE_REQUEST_DENIED = "leave_request_denied", "Leave request denied"
         LEAVE_REQUEST_CANCELLED = "leave_request_cancelled", "Leave request cancelled"
+        SERVICE_REVIEW_SUBMITTED = "service_review_submitted", "New review of FaceCloud"
 
     class Severity(models.TextChoices):
         INFO = "info", "Information"
