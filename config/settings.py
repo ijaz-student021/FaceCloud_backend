@@ -1533,6 +1533,7 @@ REST_FRAMEWORK = {
         "verification_status": "60/hour",
         "contact": "5/hour",
         "early_access": "10/hour",
+        "public_stats": "600/hour",
         "service_review": "30/hour",
         "edit_preview": "1200/hour",
         "advisor": "60/hour",
@@ -1585,6 +1586,9 @@ for _scope in list(REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]):
         if not _THROTTLE_RATE_FORMAT.match(_override):
             raise ImproperlyConfigured(f"THROTTLE_RATE_{_scope.upper()} must look like 300/hour (second, minute, hour or day), not {_override!r}.")
         REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"][_scope] = _override
+
+# How long the landing page's public figures (GET /api/public/stats/) are kept before they are counted again.
+PUBLIC_STATS_CACHE_SECONDS = env.int("PUBLIC_STATS_CACHE_SECONDS", default=600)
 
 # Security switches for the public API host.
 # The interactive API documentation (/api/docs/, /api/redoc/ and /api/schema/) lists every endpoint: a map for an attacker. Production sets

@@ -17,6 +17,8 @@ Including another URLconf
 from django.conf import settings
 from django.contrib import admin
 from django.urls import path, include
+
+from contact.public_stats import PublicStatsView
 from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularRedocView,
@@ -58,6 +60,7 @@ urlpatterns = [
     path("api/organizations/", include("moderation.urls")),
     path("api/organizations/", include("privacy.organization_urls")),
     path("api/organizations/", include("downloads.organization_urls")),
+    path("api/public/stats/", PublicStatsView.as_view(), name="public-stats"),
 ]
 
 # The interactive API documentation: on unless production switches it off (API_DOCS_PUBLIC=False), then these addresses answer 404.
