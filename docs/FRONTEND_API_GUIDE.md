@@ -120,9 +120,18 @@ POST /api/auth/password-reset/confirm/  {uidb64, token, new_password}     -> 200
 
 **Tokens**
 
-- The access token lasts **15 minutes**. The refresh token lasts 7 days and
+- The access token lasts **5 minutes**. The refresh token lasts only the
+  session's **idle window** (30 minutes; 15 minutes for an administrator) and
   **rotates**: each `POST /api/auth/refresh/ {refresh}` returns a new refresh
-  token that replaces the old one. Always store the newest.
+  token that replaces the old one and starts the idle window again. Always
+  store the newest.
+- The login response carries `session: {idle_timeout_seconds, max_age_seconds}`.
+  A session also ends `max_age_seconds` after the sign-in (24 hours; 8 hours
+  for an administrator), however active it is.
+- A refresh refused because the session ended answers **401** with
+  `code: "session_idle"` (not used within the idle window) or
+  `code: "session_expired"` (absolute limit reached). Show "please sign in
+  again" and send the user to login.
 - On a 401 with `code: "token_not_valid"`, call refresh once and retry the
   original request. If refresh fails, send the user to login.
 - A 401 saying "This token has been revoked" means the password, email, role or
