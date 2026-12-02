@@ -658,6 +658,15 @@ IDENTITY_GUARD_MAX_FACES = env.int("IDENTITY_GUARD_MAX_FACES", default=5)
 # Person folders: at most this many faces of one photograph are grouped (the largest ones); a crowd of sixty does not stall the queue. The rest are recorded as
 # skipped (reason too_many_faces) in the analysis evidence, and the photograph is still accepted and enhanced.
 IDENTITY_MAX_FACES_PER_IMAGE = env.int("IDENTITY_MAX_FACES_PER_IMAGE", default=20)
+# Person folders also take a face smaller than the "big enough to enhance" bar (FACE_MIN_EDGE_PIXELS, or 6 % / 1.2 % of the frame) when its shorter side is at
+# least IDENTITY_MIN_FACE_EDGE_PIXELS (in the standardised photograph) and the detector is at least IDENTITY_SMALL_FACE_MIN_CONFIDENCE sure it is a face. Without
+# this, the people in a group photograph or a full-length photograph never got a folder. Measured: docs/evaluation/2026-12-02-small-face-grouping.md.
+IDENTITY_MIN_FACE_EDGE_PIXELS = env.int("IDENTITY_MIN_FACE_EDGE_PIXELS", default=48)
+IDENTITY_SMALL_FACE_MIN_CONFIDENCE = env.float("IDENTITY_SMALL_FACE_MIN_CONFIDENCE", default=0.80)
+if not 16 <= IDENTITY_MIN_FACE_EDGE_PIXELS <= 1000:
+    raise ImproperlyConfigured("IDENTITY_MIN_FACE_EDGE_PIXELS must be between 16 and 1000.")
+if not 0.0 <= IDENTITY_SMALL_FACE_MIN_CONFIDENCE <= 1.0:
+    raise ImproperlyConfigured("IDENTITY_SMALL_FACE_MIN_CONFIDENCE must be between 0 and 1.")
 # Albums (albums/): how many a person may have, and how many photographs one album may hold.
 ALBUM_MAX_PER_USER = env.int("ALBUM_MAX_PER_USER", default=500)
 ALBUM_MAX_IMAGES = env.int("ALBUM_MAX_IMAGES", default=10000)

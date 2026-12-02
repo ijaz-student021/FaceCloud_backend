@@ -13,9 +13,9 @@ OpenCV frontal-face detector. The original is never changed and results are
 stored idempotently in PostgreSQL.
 
 - `accepted`: one suitable face (anywhere in the frame that is not cut by an edge), or **a group photograph of any number of people when at least one face is big enough to use**.
-  Faces too small to group are skipped, and the message says how many.
+  Faces too small to group (under `IDENTITY_MIN_FACE_EDGE_PIXELS`, or small and not clear enough) are skipped, and the message says how many.
 - `rejected`: no longer used for faces. Rejection is for photographs that are unusable as images (the quality check: almost black, blown out, tiny).
-- `needs_review`: no face found; a single face that is small (`face_too_small`; it is not placed in a person folder, but the photograph is kept); a single face cut off by or within 1% of
+- `needs_review`: no face found; a single face that is small (`face_too_small`; the photograph is kept, and the face is still placed in a person folder when it passes the small-face rule of `identities.services.face_grouping_check`); a single face cut off by or within 1% of
   an edge (`face_off_center`); a group photograph where no face is big enough (`group_face_too_small`). In a personal workspace nobody can review, so these show as accepted with
   tips (`docs/FRONTEND_API_GUIDE.md`, section 3); in an organization a moderator decides.
 - `failed`: validation could not complete safely.

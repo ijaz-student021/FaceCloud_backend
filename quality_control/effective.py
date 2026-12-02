@@ -17,7 +17,7 @@ from django.db.models import Q
 # suggestions in plain words: nothing here asks the person to do anything, and nothing says "review".
 TIP_SENTENCES = {
     "face_too_small": "The face is small in this photo; a closer shot gives better results.",
-    "group_face_too_small": "Some faces are too small to group; a closer shot would include them.",
+    "group_face_too_small": "The faces in this photo are small; a closer shot gives better results.",
     "severe_blur": "This photo is blurry; a steadier shot is sharper.",
     "borderline_blur": "This photo is a little blurry.",
     "resolution_too_low": "This photo is small; the original, larger file gives better results.",
@@ -114,11 +114,13 @@ def face_tips(image):
     faces = list(getattr(validation, "faces", None) or []) if validation is not None else []
     if len(faces) < 2 or validation.decision != "accepted":
         return []
-    from validation.services import MIN_GROUP_FACE_AREA_RATIO, _face_is_usable
+    from identities.services import face_grouping_check
 
-    usable = [face for face in faces if all(key in face for key in ("area_ratio", "width", "height")) and _face_is_usable(face, MIN_GROUP_FACE_AREA_RATIO)]
+    # The same rule the grouping uses (a small face is still grouped when it is big and clear enough to recognise); only the faces it skips for their size count.
+    checks = [face_grouping_check(face, len(faces)) for face in faces]
+    small = sum(1 for ok, why in checks if not ok and why.get("reason") in ("face_too_small", "small_face_unsure"))
+    usable = [face for face, (ok, _why) in zip(faces, checks) if ok]
     tips = []
-    small = len(faces) - len(usable)
     if small:
         tips.append(f"{small} {'face is' if small == 1 else 'faces are'} too small to place in a person folder; a closer shot would include {'it' if small == 1 else 'them'}.")
     if len(usable) > settings.IDENTITY_MAX_FACES_PER_IMAGE:

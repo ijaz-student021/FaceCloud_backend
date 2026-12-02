@@ -528,9 +528,10 @@ analysed as `completed` with `face_count` 0 (not `failed`), so do not show an
 error for it.
 
 **Group photographs (changed).** A photograph with several people is accepted when at least one face is big enough to use, however many faces it has (it used to go to review above five
-faces or when one face was small), and it appears in **each** person's folder. Faces too small to place in a folder are skipped, and the photograph's quality `tips` say how many
+faces or when one face was small), and it appears in **each** person's folder. Since 2026-12-02 a face smaller than the enhancement bar is still placed when its shorter side is at least
+`IDENTITY_MIN_FACE_EDGE_PIXELS` and the detector is at least `IDENTITY_SMALL_FACE_MIN_CONFIDENCE` sure (people in group and full-length photographs). Faces smaller than that are skipped, and the photograph's quality `tips` say how many
 ("2 faces are too small to place in a person folder..."); at most `IDENTITY_MAX_FACES_PER_IMAGE` (20) faces of one photograph are placed, the largest first. A photograph whose only
-face is small is no longer **rejected**: it is kept (`needs_review` in the face check, so "accepted with a tip" in a personal workspace) and simply not placed in a folder.
+face is small is no longer **rejected**: it is kept (`needs_review` in the face check, so "accepted with a tip" in a personal workspace) and placed in a folder when it passes the small-face rule above.
 
 **People you can tap (new): avatars, chips, search.**
 
@@ -564,7 +565,7 @@ face is small is no longer **rejected**: it is kept (`needs_review` in the face 
   `GET .../groups/{id}/images/`): they are listed with the folder's photos but are **not** in `member_count`, so show "5 photos, 3 confirmed, 2 suggested"
   from these two numbers instead of counting tiles. A photograph the checks **reject** is never in a folder: it is taken out when it is rejected and a folder left
   empty is archived (state `archived`, the id still resolves; a folder the person named is kept). `GET /api/identities/images/{image_id}/` (the photo's identity analysis) adds `evidence`: the faces
-  the detector found that were not grouped (`skipped_faces`, with `reason` `face_too_small` or `detector_score_below_floor`) and the limits used. **Embeddings and centroids
+  the detector found that were not grouped (`skipped_faces`, with `reason` `face_too_small`, `small_face_unsure` or `detector_score_below_floor`) and the limits used. **Embeddings and centroids
   are never returned**; do not expect them. Each folder also has
   `cover_images` (up to four distinct photos, `[{id, thumbnail_url}]`, empty for
   an empty folder) and `matching_confidence` (the average of its members'

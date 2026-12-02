@@ -108,9 +108,15 @@ def _choose_group(owner, provider, vector):
 def face_grouping_check(face, face_count):
     """Whether a detected face is good enough to be grouped, and if not, why: ``(ok, evidence)``.
 
-    The same bar the face check sets for "accepted": the detector's own score floor (the stricter of ``YUNET_SCORE_THRESHOLD`` and
-    ``QUALITY_FACE_MIN_CONFIDENCE``) and a usable size (``validation.services._face_is_usable``, with the group allowance when the photograph has
-    several faces). A tiny, unsure detection on food or an object therefore never opens a person folder.
+    Two ways in, both above the detector's own score floor (the stricter of ``YUNET_SCORE_THRESHOLD`` and ``QUALITY_FACE_MIN_CONFIDENCE``):
+
+    * the bar the face check sets for "big enough to enhance" (``validation.services._face_is_usable``: a share of the frame, with the group allowance
+      when the photograph has several faces, or ``FACE_MIN_EDGE_PIXELS``);
+    * or, smaller than that, a face at least ``IDENTITY_MIN_FACE_EDGE_PIXELS`` on its shorter side that the detector is at least
+      ``IDENTITY_SMALL_FACE_MIN_CONFIDENCE`` sure of. Recognising who a face is needs fewer pixels than enhancing it: before this, every person in a group
+      photograph or a full-length photograph (faces of 40 to 125 px in a phone photo) was skipped and got no person folder.
+
+    A tiny or unsure detection on food or an object still opens no person folder.
     """
     from validation.services import MIN_FACE_AREA_RATIO, MIN_GROUP_FACE_AREA_RATIO, _face_is_usable
 
@@ -124,9 +130,18 @@ def face_grouping_check(face, face_count):
     # The face check records both for every face it finds; a face record without them (older data, a stand-in) is judged on what it has.
     if confidence is not None and float(confidence) < floor:
         return False, {**detail, "reason": "detector_score_below_floor"}
-    if all(key in face for key in ("area_ratio", "width", "height")) and not _face_is_usable(face, ratio):
-        return False, {**detail, "reason": "face_too_small"}
-    return True, detail
+    if not all(key in face for key in ("area_ratio", "width", "height")) or _face_is_usable(face, ratio):
+        return True, detail
+    edge = min(int(face["width"]), int(face["height"]))
+    small = {
+        **detail, "edge_pixels": edge, "min_edge_pixels": settings.IDENTITY_MIN_FACE_EDGE_PIXELS,
+        "small_face_min_confidence": settings.IDENTITY_SMALL_FACE_MIN_CONFIDENCE,
+    }
+    if edge < settings.IDENTITY_MIN_FACE_EDGE_PIXELS:
+        return False, {**small, "reason": "face_too_small"}
+    if confidence is None or float(confidence) < settings.IDENTITY_SMALL_FACE_MIN_CONFIDENCE:
+        return False, {**small, "reason": "small_face_unsure"}
+    return True, {**small, "small_face": True}
 
 
 def photo_is_rejected(image):

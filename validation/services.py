@@ -588,13 +588,17 @@ def validate_image_faces(image_upload):
             reason = "group_face_too_small"
             message = f"A group image with {len(faces)} faces was detected, but none is big enough to use."
         else:
+            from identities.services import face_grouping_check
+
             decision = FaceValidationResult.Decision.ACCEPTED
+            # The person folders take smaller faces than enhancement does; count only the ones they skip for their size.
+            small = sum(1 for face in faces if face_grouping_check(face, len(faces))[1].get("reason") in ("face_too_small", "small_face_unsure"))
             message = f"A group image containing {len(faces)} people was detected." + (f" {small} too small to group {'is' if small == 1 else 'are'} skipped." if small else "")
     elif not _face_is_usable(faces[0], MIN_FACE_AREA_RATIO):
         # Not rejected: a person far away in a landscape is still a photograph worth keeping. Rejection is for photographs that are unusable as images (quality check).
         decision = FaceValidationResult.Decision.NEEDS_REVIEW
         reason = "face_too_small"
-        message = "The detected face is small, so it is not placed in a person folder."
+        message = "The detected face is small; a closer shot gives better results."
     elif face_touches_edge(faces[0], width, height):
         decision = FaceValidationResult.Decision.NEEDS_REVIEW
         reason = "face_off_center"

@@ -149,11 +149,13 @@ class SamePersonJoinsOneFolderTests(Base):
 
 
 class NotEveryDetectionIsAPersonTests(Base):
+    @override_settings(IDENTITY_MIN_FACE_EDGE_PIXELS=48, IDENTITY_SMALL_FACE_MIN_CONFIDENCE=0.80)
     def test_a_small_unsure_detection_on_food_opens_no_folder_and_the_analysis_says_why(self):
         Provider.vectors = {1: vec(1, 0, 0), 2: vec(0, 1, 0), 3: vec(0, 0, 1)}
         food = self.photo([
-            a_face(1, width=70, height=70, area_ratio=0.004),                      # large enough in confidence, far too small
+            a_face(1, width=40, height=40, area_ratio=0.002),                      # sure, but far too small to recognise anyone
             a_face(2, confidence=0.55),                                            # big, but the detector itself is not sure
+            a_face(3, width=70, height=70, area_ratio=0.004, confidence=0.78),     # small, and not sure enough for a small face
         ], decision="needs_review")
         analysis = self.analyse(food)
         self.assertEqual(analysis.status, "completed")
@@ -161,24 +163,47 @@ class NotEveryDetectionIsAPersonTests(Base):
         self.assertEqual(IdentityGroup.objects.count(), 0)
         self.assertEqual(IdentityFace.objects.count(), 0)
         reasons = {item["face_index"]: item["reason"] for item in analysis.evidence["skipped_faces"]}
-        self.assertEqual(reasons, {0: "face_too_small", 1: "detector_score_below_floor"})
-        self.assertEqual((analysis.evidence["faces_detected"], analysis.evidence["faces_grouped"]), (2, 0))
+        self.assertEqual(reasons, {0: "face_too_small", 1: "detector_score_below_floor", 2: "small_face_unsure"})
+        self.assertEqual((analysis.evidence["faces_detected"], analysis.evidence["faces_grouped"]), (3, 0))
 
+    @override_settings(IDENTITY_MIN_FACE_EDGE_PIXELS=48)
     def test_a_real_face_in_the_same_photograph_still_gets_its_folder(self):
         Provider.vectors = {1: vec(1, 0, 0), 2: vec(0, 1, 0)}
-        photo = self.photo([a_face(1, width=70, height=70, area_ratio=0.004), a_face(2)], decision="needs_review")
+        photo = self.photo([a_face(1, width=40, height=40, area_ratio=0.002), a_face(2)], decision="needs_review")
         analysis = self.analyse(photo)
         self.assertEqual((analysis.face_count, IdentityGroup.objects.count()), (1, 1))
         self.assertEqual(analysis.evidence["skipped_faces"][0]["face_index"], 0)
         self.assertEqual(analysis.evidence["limits"]["match"], 0.45)
 
-    def test_the_bar_is_the_one_the_face_check_sets_for_accepted(self):
+    @override_settings(IDENTITY_MIN_FACE_EDGE_PIXELS=48, IDENTITY_SMALL_FACE_MIN_CONFIDENCE=0.80)
+    def test_the_bar_is_the_enhancement_bar_or_a_clear_face_big_enough_to_recognise(self):
         ok, _ = face_grouping_check(a_face(1), 1)
         self.assertTrue(ok)
-        self.assertFalse(face_grouping_check(a_face(1, area_ratio=0.01, width=100, height=100), 1)[0])          # 1 % of the frame, under the 6 % single-face rule
-        self.assertTrue(face_grouping_check(a_face(1, area_ratio=0.02, width=100, height=100), 3)[0])           # but fine as one of a group (1.2 % rule)
+        self.assertTrue(face_grouping_check(a_face(1, area_ratio=0.02, width=100, height=100), 3)[0])           # one of a group (1.2 % rule)
         self.assertTrue(face_grouping_check(a_face(1, area_ratio=0.01, width=200, height=200), 1)[0])           # a big face in a huge frame (pixels count too)
         self.assertTrue(face_grouping_check({"x": 0, "y": 0, "width": 10, "height": 10}, 1)[0])                 # an old record without score or ratio is judged on what it has
+        # Under the enhancement bar, but big and clear enough to recognise: grouped, and the evidence says it was a small face.
+        ok, why = face_grouping_check(a_face(1, area_ratio=0.01, width=100, height=100), 1)
+        self.assertEqual((ok, why["small_face"], why["edge_pixels"]), (True, True, 100))
+        self.assertTrue(face_grouping_check(a_face(1, area_ratio=0.003, width=48, height=70), 9)[0])            # exactly the smallest edge
+        self.assertEqual(face_grouping_check(a_face(1, area_ratio=0.003, width=47, height=70), 9)[1]["reason"], "face_too_small")
+        self.assertEqual(face_grouping_check(a_face(1, area_ratio=0.01, width=100, height=100, confidence=0.79), 1)[1]["reason"], "small_face_unsure")
+        self.assertEqual(face_grouping_check(a_face(1, area_ratio=0.01, width=100, height=100, confidence=None), 1)[1]["reason"], "small_face_unsure")
+
+    @override_settings(IDENTITY_MIN_FACE_EDGE_PIXELS=48, IDENTITY_SMALL_FACE_MIN_CONFIDENCE=0.80, YUNET_SCORE_THRESHOLD=0.75)
+    def test_the_photographs_that_got_no_folder_on_the_live_server_now_do(self):
+        # The faces exactly as the live face check recorded them on 2026-12-01 (a full-length photo, and a group photo of 9 faces in a 1095 x 1216 frame).
+        full_length = a_face(1, width=124, height=166, area_ratio=0.0131, confidence=0.919)
+        self.assertTrue(face_grouping_check(full_length, 1)[0])
+        group = [(85, 110, 0.0070, 0.940), (67, 85, 0.0043, 0.940), (68, 83, 0.0042, 0.935), (65, 83, 0.0041, 0.936), (56, 79, 0.0033, 0.909),
+                 (59, 73, 0.0032, 0.934), (47, 71, 0.0025, 0.920), (43, 60, 0.0019, 0.910), (36, 51, 0.0014, 0.885)]
+        faces = [a_face(i, width=w, height=h, area_ratio=r, confidence=c) for i, (w, h, r, c) in enumerate(group)]
+        self.assertEqual([face_grouping_check(face, len(faces))[0] for face in faces], [True] * 6 + [False] * 3)
+
+    def test_the_small_face_limits_are_validated_and_have_defaults(self):
+        from django.conf import settings
+
+        self.assertEqual((settings.IDENTITY_MIN_FACE_EDGE_PIXELS, settings.IDENTITY_SMALL_FACE_MIN_CONFIDENCE), (48, 0.80))
 
 
 @override_settings(QUALITY_CHECKS_REJECT=True)      # these tests are about refusing a photograph; the product default no longer refuses (test_never_reject.py)
