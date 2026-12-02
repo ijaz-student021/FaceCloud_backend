@@ -527,7 +527,7 @@ Faces are grouped into "person folders". A photo with no detectable face is
 analysed as `completed` with `face_count` 0 (not `failed`), so do not show an
 error for it.
 
-**Group photographs (changed).** A photograph with several people is accepted when at least one face is big enough to use, however many faces it has (it used to go to review above five
+**Group photographs (changed).** A photograph with several people is accepted when at least one face is big and clear enough to recognise (the person-folder rule below; since 2026-12-02), however many faces it has (it used to go to review above five
 faces or when one face was small), and it appears in **each** person's folder. Since 2026-12-02 a face smaller than the enhancement bar is still placed when its shorter side is at least
 `IDENTITY_MIN_FACE_EDGE_PIXELS` and the detector is at least `IDENTITY_SMALL_FACE_MIN_CONFIDENCE` sure (people in group and full-length photographs). Faces smaller than that are skipped, and the photograph's quality `tips` say how many
 ("2 faces are too small to place in a person folder..."); at most `IDENTITY_MAX_FACES_PER_IMAGE` (20) faces of one photograph are placed, the largest first. A photograph whose only

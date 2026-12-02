@@ -292,6 +292,41 @@ class FaceValidationTests(APITestCase):
         result = validate_image_faces(self.image)
         self.assertEqual((result.decision, result.rejection_reason), ("needs_review", "face_too_small"))
 
+    def _processed_frame(self, size):
+        import cv2
+
+        ok, encoded = cv2.imencode(".jpg", np.full((size, size, 3), 128, dtype=np.uint8))
+        self.assertTrue(ok)
+        self.preprocessing.processed_file.save("face-large-frame.jpg", ContentFile(encoded.tobytes()))
+
+    @override_settings(IDENTITY_MIN_FACE_EDGE_PIXELS=48, IDENTITY_SMALL_FACE_MIN_CONFIDENCE=0.80, YUNET_SCORE_THRESHOLD=0.75)
+    @patch("validation.services._detect")
+    def test_a_single_small_face_that_can_be_recognised_is_accepted_with_a_tip(self, detector):
+        self._processed_frame(1000)
+        detector.return_value = (np.array([[450, 400, 124, 166]]), [0.92])          # the live full-length photo: 124 px, about 2 % of the frame
+        result = validate_image_faces(self.image)
+        self.assertEqual((result.decision, result.rejection_reason), ("accepted", ""))
+        self.assertIn("The face is small", result.message)
+
+    @override_settings(IDENTITY_MIN_FACE_EDGE_PIXELS=48, IDENTITY_SMALL_FACE_MIN_CONFIDENCE=0.80, YUNET_SCORE_THRESHOLD=0.75)
+    @patch("validation.services._detect")
+    def test_a_small_face_the_detector_is_not_sure_of_still_goes_to_review(self, detector):
+        self._processed_frame(1000)
+        detector.return_value = (np.array([[450, 400, 124, 166]]), [0.78])
+        result = validate_image_faces(self.image)
+        self.assertEqual((result.decision, result.rejection_reason), ("needs_review", "face_too_small"))
+
+    @override_settings(IDENTITY_MIN_FACE_EDGE_PIXELS=48, IDENTITY_SMALL_FACE_MIN_CONFIDENCE=0.80, YUNET_SCORE_THRESHOLD=0.75)
+    @patch("validation.services._detect")
+    def test_a_group_photograph_of_small_faces_that_can_be_recognised_is_accepted(self, detector):
+        # Like the live group photo: five people of 70 x 85 px (0.6 % of the frame each, under the 1.2 % bar) and one framed picture of 40 x 50 px on the wall.
+        self._processed_frame(1000)
+        boxes = np.array([[100 + i * 150, 400, 70, 85] for i in range(5)] + [[300, 50, 40, 50]])
+        detector.return_value = (boxes, [0.93] * 5 + [0.9])
+        result = validate_image_faces(self.image)
+        self.assertEqual((result.decision, result.rejection_reason), ("accepted", ""))
+        self.assertIn("1 too small to group is skipped", result.message)
+
     @patch("validation.services._detect")
     def test_a_portrait_with_the_face_in_the_upper_part_of_the_picture_is_accepted(self, detector):
         """A head-and-shoulders portrait: the face's centre is about 21% from the top. The earlier rule (centre within 0.28 of the middle) sent every such photograph to review."""
