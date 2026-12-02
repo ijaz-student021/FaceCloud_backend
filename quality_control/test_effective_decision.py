@@ -239,10 +239,15 @@ class FaceTipsTests(EffectiveDecisionBase):
 
     def test_a_single_face_or_a_photograph_without_faces_has_no_face_tip(self):
         image = self.photo(self.batch("personal"), "accepted")
-        FaceValidationResult.objects.filter(image=image).update(faces=[{"area_ratio": 0.05, "width": 100, "height": 100}], face_count=1)
+        FaceValidationResult.objects.filter(image=image).update(faces=[{"area_ratio": 0.20, "width": 300, "height": 300}], face_count=1)
         self.assertEqual(face_tips(ImageUpload.objects.get(pk=image.pk)), [])
         FaceValidationResult.objects.filter(image=image).update(faces=[], face_count=0)
         self.assertEqual(face_tips(ImageUpload.objects.get(pk=image.pk)), [])
+
+    def test_an_accepted_single_face_smaller_than_the_enhancement_bar_gets_the_closer_shot_tip(self):
+        image = self.photo(self.batch("personal"), "accepted")
+        FaceValidationResult.objects.filter(image=image).update(faces=[{"area_ratio": 0.013, "width": 124, "height": 166}], face_count=1, decision="accepted")
+        self.assertEqual(face_tips(ImageUpload.objects.get(pk=image.pk)), ["The face is small in this photo; a closer shot gives better results."])
 
 
 class TheTaskTests(EffectiveDecisionBase):

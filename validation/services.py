@@ -46,7 +46,18 @@ def _face_is_usable(face, min_ratio):
         return True
     shortest_edge = min(face["width"], face["height"])
     return shortest_edge >= settings.FACE_MIN_EDGE_PIXELS
-MAX_SUPPORTED_FACES = 5      # no longer a limit for accepting a photograph; kept because older code and data refer to it
+def _face_is_recognisable(face):
+    """Whether a single face is big and clear enough to recognise: the person-folder rule (``identities.services.face_grouping_check``).
+
+    Every face big enough to enhance passes, and so does a smaller one of at least ``IDENTITY_MIN_FACE_EDGE_PIXELS`` that the detector is sure of. Such a photograph is
+    accepted (the person in a full-length photo gets a folder); only a face too small to recognise sends it to review.
+    """
+    from identities.services import face_grouping_check
+
+    return face_grouping_check(face, 1)[0]
+
+
+MAX_SUPPORTED_FACES = 5     # no longer a limit for accepting a photograph; kept because older code and data refer to it
 # A face is "near the image boundary" (reason ``face_off_center``, kept for compatibility) when its box comes within this share of the frame of any edge: it is
 # cut off or touching the edge. Where it sits is not a problem: a head-and-shoulders portrait has the face in the upper part of the picture (its centre about 20%
 # from the top), which an earlier rule on the distance of the face's centre from the frame's centre sent to review, though the face is well inside the frame.
@@ -579,26 +590,26 @@ def validate_image_faces(image_upload):
         reason = "no_face_detected"
         message = "No confident frontal face was detected. Manual review is required."
     elif len(faces) >= 2:
-        # A group photograph (any number of people) is accepted when at least one face is big enough to use; the faces too small to group are skipped, not a reason to hold
-        # the photograph back (a person far away in a family photo is still a good photograph). Only a photograph where no face is usable is sent to review.
-        usable = [face for face in faces if _face_is_usable(face, MIN_GROUP_FACE_AREA_RATIO)]
-        small = len(faces) - len(usable)
-        if not usable:
+        # A group photograph (any number of people) is accepted when at least one face is big and clear enough to recognise (the person-folder rule,
+        # identities.services.face_grouping_check, which also takes every face big enough to enhance); the faces too small for that are skipped, not a reason to hold the
+        # photograph back (a person far away in a family photo is still a good photograph). Only a photograph where no face can be recognised is sent to review.
+        from identities.services import face_grouping_check
+
+        checks = [face_grouping_check(face, len(faces)) for face in faces]
+        recognisable = sum(1 for ok, _why in checks if ok)
+        small = sum(1 for ok, why in checks if not ok and why.get("reason") in ("face_too_small", "small_face_unsure"))
+        if not recognisable:
             decision = FaceValidationResult.Decision.NEEDS_REVIEW
             reason = "group_face_too_small"
-            message = f"A group image with {len(faces)} faces was detected, but none is big enough to use."
+            message = f"A group image with {len(faces)} faces was detected, but none is big enough to recognise."
         else:
-            from identities.services import face_grouping_check
-
             decision = FaceValidationResult.Decision.ACCEPTED
-            # The person folders take smaller faces than enhancement does; count only the ones they skip for their size.
-            small = sum(1 for face in faces if face_grouping_check(face, len(faces))[1].get("reason") in ("face_too_small", "small_face_unsure"))
             message = f"A group image containing {len(faces)} people was detected." + (f" {small} too small to group {'is' if small == 1 else 'are'} skipped." if small else "")
-    elif not _face_is_usable(faces[0], MIN_FACE_AREA_RATIO):
+    elif not _face_is_recognisable(faces[0]):
         # Not rejected: a person far away in a landscape is still a photograph worth keeping. Rejection is for photographs that are unusable as images (quality check).
         decision = FaceValidationResult.Decision.NEEDS_REVIEW
         reason = "face_too_small"
-        message = "The detected face is small; a closer shot gives better results."
+        message = "The detected face is too small to recognise; a closer shot gives better results."
     elif face_touches_edge(faces[0], width, height):
         decision = FaceValidationResult.Decision.NEEDS_REVIEW
         reason = "face_off_center"
@@ -606,6 +617,9 @@ def validate_image_faces(image_upload):
     else:
         decision = FaceValidationResult.Decision.ACCEPTED
         message = "Exactly one suitable frontal face was detected."
+        if not _face_is_usable(faces[0], MIN_FACE_AREA_RATIO):
+            # Big enough to recognise (it gets its person folder), smaller than the enhancement bar: accepted, with a tip instead of a review.
+            message += " The face is small; a closer shot gives better results."
 
     result, _created = FaceValidationResult.objects.update_or_create(
         image=image_upload,

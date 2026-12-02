@@ -107,13 +107,20 @@ def image_reason_codes(image):
 
 
 def face_tips(image):
-    """Tips about the faces of a photograph that was accepted: how many are too small to be grouped (a group photograph), and the cap of grouped faces."""
+    """Tips about the faces of a photograph that was accepted: a single face smaller than the enhancement bar, how many are too small to be grouped (a group
+    photograph), and the cap of grouped faces."""
     from django.conf import settings
 
     validation = getattr(image, "face_validation", None)
     faces = list(getattr(validation, "faces", None) or []) if validation is not None else []
-    if len(faces) < 2 or validation.decision != "accepted":
+    if not faces or validation.decision != "accepted":
         return []
+    if len(faces) == 1:
+        from validation.services import MIN_FACE_AREA_RATIO, _face_is_usable
+
+        face = faces[0]
+        small_for_enhancement = all(key in face for key in ("area_ratio", "width", "height")) and not _face_is_usable(face, MIN_FACE_AREA_RATIO)
+        return [TIP_SENTENCES["face_too_small"]] if small_for_enhancement else []
     from identities.services import face_grouping_check
 
     # The same rule the grouping uses (a small face is still grouped when it is big and clear enough to recognise); only the faces it skips for their size count.
